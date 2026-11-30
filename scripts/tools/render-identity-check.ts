@@ -2045,7 +2045,18 @@ const BASELINE = process.env.RENDER_BASELINE
 // "Team Ripple…") and its one row's "—" number cell. The harness plays single
 // player — one row, so no order to change, and no Market Survey tab or year
 // selector. No key added or removed.
-  ?? path.join(__dirname, '../../baselines/RENDER_IDENTITY_v156.json');
+// v158: THE MIXED POOL'S UNDERWRITING BY LINE (pr/statement-history-underwriting,
+// recaptured on top of aws 10bc419 — #121 and #122 — and numbered past aws's
+// v156; it replaces this branch's earlier v154, never on aws). The control:
+// aws 10bc419's own build reproduces v156 here 174 of 174. Word-diffed
+// (RENDER_TEXT_DIR both sides), 2 move — the three-line configuration's Annual
+// Statement, Pool view, at y0 and y2 (WC+GL+PR|Annual Statement|Pool). On each
+// the only words removed are the 33 "—" of the seven Underwriting rows; the 138
+// added are all the headings Workers' Compensation / General Liability /
+// Property, the seven row labels for the two further lines, and each line's
+// figures for the history and played years — no other word. Every line view and
+// every one- or two-line pool's screens match. 172 match.
+  ?? path.join(__dirname, '../../baselines/RENDER_IDENTITY_v158.json');
 const WRITE = process.argv.includes('--write');
 const BASE_URL = process.env.RENDER_URL ?? 'http://127.0.0.1:4173';
 // The image ships chromium 1194; a newer `playwright` expects its own build and
