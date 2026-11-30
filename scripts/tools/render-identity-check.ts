@@ -2035,17 +2035,28 @@ const BASELINE = process.env.RENDER_BASELINE
 // normalised all 26 are identical to the control. The host's setup and Game
 // Setup screens that changed are not in this baseline (it plays single-player
 // configurations); market-new-version.cjs checks them. 148 match.
-// v154: THE MIXED POOL'S UNDERWRITING BY LINE (pr/statement-history-underwriting),
-// on aws 6e602f8, which reproduces v152 here 174 of 174. Word-diffed
+// v156: THE MARKET SURVEY SECTION LOSES ITS TEAM NUMBER COLUMN
+// (pr/market-survey-order, from aws 6e602f8; numbered past every export and
+// render baseline on any branch — v154 is pr/statement-history-underwriting's).
+// The control: aws 6e602f8's own build reproduced v152, 174 of 174. 26 of 174
+// move, every one an Annual Statement screen, and word-diffed against
+// 6e602f8's own text (RENDER_TEXT_DIR) each in exactly two deletions: the
+// section's head "Team number" (the words "Team number Team Ripple…" now read
+// "Team Ripple…") and its one row's "—" number cell. The harness plays single
+// player — one row, so no order to change, and no Market Survey tab or year
+// selector. No key added or removed.
+// v158: THE MIXED POOL'S UNDERWRITING BY LINE (pr/statement-history-underwriting,
+// recaptured on top of aws 10bc419 — #121 and #122 — and numbered past aws's
+// v156; it replaces this branch's earlier v154, never on aws). The control:
+// aws 10bc419's own build reproduces v156 here 174 of 174. Word-diffed
 // (RENDER_TEXT_DIR both sides), 2 move — the three-line configuration's Annual
 // Statement, Pool view, at y0 and y2 (WC+GL+PR|Annual Statement|Pool). On each
-// the only words removed are the 33 "—" of the seven Underwriting rows; added
-// are the headings Workers' Compensation / General Liability / Property, the
-// seven row labels for the two further lines, and each line's figures for the
-// history and played years (WC's history 809.7, 826.2, 831.8, 883.7 written,
-// renewals at 100.0%). Every line view and every one- or two-line pool's
-// screens match. 172 match.
-  ?? path.join(__dirname, '../../baselines/RENDER_IDENTITY_v154.json');
+// the only words removed are the 33 "—" of the seven Underwriting rows; the 138
+// added are all the headings Workers' Compensation / General Liability /
+// Property, the seven row labels for the two further lines, and each line's
+// figures for the history and played years — no other word. Every line view and
+// every one- or two-line pool's screens match. 172 match.
+  ?? path.join(__dirname, '../../baselines/RENDER_IDENTITY_v158.json');
 const WRITE = process.argv.includes('--write');
 const BASE_URL = process.env.RENDER_URL ?? 'http://127.0.0.1:4173';
 // The image ships chromium 1194; a newer `playwright` expects its own build and

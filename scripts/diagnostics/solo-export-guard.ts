@@ -1428,20 +1428,41 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // text; with the key normalised all 48 are identical to the control. The
 // statement workbooks are byte-identical. New-only is hosted room creation; no
 // single-player or Test player figure moves.
-// v153: THE MIXED POOL'S UNDERWRITING BY LINE (pr/statement-history-underwriting),
-// on aws 6e602f8, which reproduces v151 here 48 of 48. Text-diffed
-// (GUARD_TEXT_DIR both sides): 6 workbooks move, the statement workbooks of the
-// three-line games (stmt-{def,sqz}-{6KA6WGLJ,MAMC6EA4,ZZTEST99}-tri), and in each
-// only the Pool sheet. Its seven Underwriting rows (Written Exposures, Change from
-// Prior, New Business, Renewal Business, Retained %, Current Rate, % Change Over
-// Prior), all "—" before, are replaced by one block per line, headed Workers'
-// Compensation / General Liability / Property, with the history and played
-// years' figures (30 shown rows, 31 raw, none "—"). The Pool sheet's border map
-// adds one box per line's block and shifts every cell below it down 23 rows,
-// unchanged otherwise (0 mismatches after the shift). The other 42 workbooks
-// (the Results workbooks and every line-only or one-line statement) are
-// byte-identical. No other row, sheet or figure moves.
-const BASELINE = path.join(__dirname, '../../baselines/SOLO_EXPORT_GUARD_v153.json');
+// v155: THE MARKET SURVEY SECTION LOSES ITS TEAM NUMBER COLUMN
+// (pr/market-survey-order, from aws 6e602f8; numbered past every export and
+// render baseline on any branch — v153 and v154 are pr/statement-history-
+// underwriting's). The control: aws 6e602f8 reproduced v151 on all 48 keys.
+// 24 of 48 move — the 24 Annual Statement workbooks, both arms; the 24
+// Results workbooks are byte-identical. Text-diffed against 6e602f8's own text
+// (GUARD_TEXT_DIR), every changed line is one of three:
+//   THE SECTION'S HEADER (84 lines, one per sheet): "Team number,Team,…" now
+//     "Team,…", the rest of the row unchanged.
+//   THE SECTION'S ROW (84): single player's one row lost its first cell, "—"
+//     (the number it never had); every other cell unchanged.
+//   THE BORDERS (42 per-sheet border records): the header's and the row's
+//     column-J cells (rows 160–161) are gone, the section now B to I; no
+//     border added or restyled.
+//   And every line of those sheets ends one empty cell shorter: the section
+//   was the sheet's widest, so the sheet narrows from J to I.
+// With trailing empty cells stripped, no other line differs. The row order is
+// unchanged here: single player has one row.
+// v157: THE MIXED POOL'S UNDERWRITING BY LINE (pr/statement-history-underwriting,
+// recaptured on top of aws 10bc419 — #121 and #122 — and numbered past aws's
+// v155; it replaces this branch's earlier v153, never on aws). The control: aws
+// 10bc419 reproduces v155 here 48 of 48. Text-diffed (GUARD_TEXT_DIR both
+// sides): 6 of 48 move, the statement workbooks of the three-line games
+// (stmt-{def,sqz}-{6KA6WGLJ,MAMC6EA4,ZZTEST99}-tri), and in each only the Pool
+// sheet, in its shown and its raw text alike:
+//   THE SEVEN UNDERWRITING ROWS (Written Exposures, Change from Prior, New
+//     Business, Renewal Business, Retained %, Current Rate, % Change Over
+//     Prior), every figure "—", are gone; in their place one block per line,
+//     headed Workers' Compensation / General Liability / Property, carrying that
+//     line's history and played years (30 rows, none "—").
+//   THE BORDER MAP: unchanged above the block (row 59); one box per line's
+//     block; every cell below it shifted down 23 rows and otherwise unchanged (0
+//     mismatches after the shift), the sheet still B to I as #122 left it.
+// No other line differs; the other 42 workbooks are byte-identical.
+const BASELINE = path.join(__dirname, '../../baselines/SOLO_EXPORT_GUARD_v157.json');
 
 const sha = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
 
