@@ -8,8 +8,14 @@ import { buildRateIndication, rateIndicationYears, type RateIndication } from '.
 import { AGGREGATE_COVER_TITLE } from '../utils/aggregateCover';
 import { lineDisplayName } from '../utils/lineDisplay';
 import { formatCurrency, formatMillions } from '../utils/formatters';
+import { RATE_DISPLAY_FACTOR, rateUnitLabel } from '../utils/rateDisplay';
 
 const rate = (x: number) => x.toFixed(3);
+// ⚠ A RATE IN ITS LINE'S DISPLAY UNIT (utils/rateDisplay): per $100 on WC and GL
+// (three places, as before), per $100,000 of TIV on Property — the engine's
+// per-$100 figure x 1,000, to the cent. data-value stays the engine's figure.
+const money2 = (x: number) => x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const lineRate = (l: CoverageLine, x: number) => (RATE_DISPLAY_FACTOR[l] === 1 ? rate(x) : money2(x * RATE_DISPLAY_FACTOR[l]));
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 // One year's trend as a percentage, to the places it has: 1.04 is "4%", 1.045 "4.5%".
 // Multi-year trend factors (1.04² = 1.0816) stay factors.
@@ -53,6 +59,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 // show all of it. Hidden, not deleted: LineCard's `hideBuild` alone gates it.
 // ============================================================================
 const f4 = (x: number) => x.toLocaleString('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+// A per-$100 figure of the build-up in its line's display unit (Property per $100,000 of TIV, to the cent).
+const lineF4 = (l: CoverageLine, x: number) => (RATE_DISPLAY_FACTOR[l] === 1 ? f4(x) : money2(x * RATE_DISPLAY_FACTOR[l]));
 
 function BuiltRow({ label, testId, value, children, strong }: { label: string; testId?: string; value?: number; children: React.ReactNode; strong?: boolean }) {
   return (
@@ -74,7 +82,7 @@ function Built({ ri }: { ri: RateIndication }) {
       {b.window.length === 0 ? (
         <p data-testid={`ri-${l}-built-no-history`} className="text-sm text-gray-700">
           No accident year to price from: the {ri.calendarYear} rate was struck on the expected loss cost for the book,{' '}
-          <span className="font-mono" data-value={b.noHistory?.lossCostPer100}>{rate(b.noHistory?.lossCostPer100 ?? 0)}</span> per $100.
+          <span className="font-mono" data-value={b.noHistory?.lossCostPer100}>{lineRate(l, b.noHistory?.lossCostPer100 ?? 0)}</span> {rateUnitLabel(l)}.
         </p>
       ) : (
         <div className="overflow-x-auto">
@@ -82,7 +90,7 @@ function Built({ ri }: { ri: RateIndication }) {
             <thead>
               <tr className="border-b border-gray-200 text-xs text-gray-500">
                 {['Accident year', 'Valued', 'Paid losses', 'Development factor', 'Developed losses', 'Reserve inflation', 'Exposure ($M)',
-                  'Loss cost per $100', 'Trend factor', `Trended to ${b.latestDataYear}`].map(h => (
+                  `Loss cost ${rateUnitLabel(l)}`, 'Trend factor', `Trended to ${b.latestDataYear}`].map(h => (
                   <th key={h} className="px-2 py-1 text-right font-semibold whitespace-nowrap first:text-left">{h}</th>
                 ))}
               </tr>
@@ -97,9 +105,9 @@ function Built({ ri }: { ri: RateIndication }) {
                   <td className="px-2 py-1" data-value={w.developed}>{formatCurrency(w.developed)}</td>
                   <td className="px-2 py-1" data-value={w.reserveInflation}>{f4(w.reserveInflation)}</td>
                   <td className="px-2 py-1" data-value={w.exposure}>{formatMillions(w.exposure, 1)}</td>
-                  <td className="px-2 py-1" data-value={w.lossCostPer100}>{f4(w.lossCostPer100)}</td>
+                  <td className="px-2 py-1" data-value={w.lossCostPer100}>{lineF4(l, w.lossCostPer100)}</td>
                   <td className="px-2 py-1" data-value={w.trendToLatest}>{f4(w.trendToLatest)}</td>
-                  <td className="px-2 py-1" data-value={w.trendedToLatestPer100}>{f4(w.trendedToLatestPer100)}</td>
+                  <td className="px-2 py-1" data-value={w.trendedToLatestPer100}>{lineF4(l, w.trendedToLatestPer100)}</td>
                 </tr>
               ))}
             </tbody>
@@ -113,28 +121,28 @@ function Built({ ri }: { ri: RateIndication }) {
         <tbody>
           {b.averageTrendedToLatestPer100 !== null && (
             <BuiltRow label={`Average trended loss cost (${b.latestDataYear} level)`} testId={`ri-${l}-built-average`} value={b.averageTrendedToLatestPer100}>
-              {f4(b.averageTrendedToLatestPer100)}
+              {lineF4(l, b.averageTrendedToLatestPer100)}
             </BuiltRow>
           )}
           <BuiltRow label={`Trend to ${ri.calendarYear}`} testId={`ri-${l}-built-trend`} value={b.trendToPriced}>{f4(b.trendToPriced)}</BuiltRow>
           {b.catastropheLoadPer100 > 0 && (
-            <BuiltRow label="Catastrophe load per $100" testId={`ri-${l}-built-cat`} value={b.catastropheLoadPer100}>{f4(b.catastropheLoadPer100)}</BuiltRow>
+            <BuiltRow label={`Catastrophe load ${rateUnitLabel(l)}`} testId={`ri-${l}-built-cat`} value={b.catastropheLoadPer100}>{lineF4(l, b.catastropheLoadPer100)}</BuiltRow>
           )}
-          <BuiltRow label={`Projected loss cost per $100`} testId={`ri-${l}-built-loss-cost`} value={b.projectedLossCostPer100}>{f4(b.projectedLossCostPer100)}</BuiltRow>
-          <BuiltRow label={`ALAE load (${pct(b.alaeShare)})`} testId={`ri-${l}-built-alae`} value={b.alaePer100}>{f4(b.alaePer100)}</BuiltRow>
-          <BuiltRow label={`ULAE load (${pct(b.ulaeShare)})`} testId={`ri-${l}-built-ulae`} value={b.ulaePer100}>{f4(b.ulaePer100)}</BuiltRow>
-          <BuiltRow label="Pure premium per $100" testId={`ri-${l}-built-pp`} value={b.projectedPurePremiumPer100} strong>{f4(b.projectedPurePremiumPer100)}</BuiltRow>
+          <BuiltRow label={`Projected loss cost ${rateUnitLabel(l)}`} testId={`ri-${l}-built-loss-cost`} value={b.projectedLossCostPer100}>{lineF4(l, b.projectedLossCostPer100)}</BuiltRow>
+          <BuiltRow label={`ALAE load (${pct(b.alaeShare)})`} testId={`ri-${l}-built-alae`} value={b.alaePer100}>{lineF4(l, b.alaePer100)}</BuiltRow>
+          <BuiltRow label={`ULAE load (${pct(b.ulaeShare)})`} testId={`ri-${l}-built-ulae`} value={b.ulaePer100}>{lineF4(l, b.ulaePer100)}</BuiltRow>
+          <BuiltRow label={`Pure premium ${rateUnitLabel(l)}`} testId={`ri-${l}-built-pp`} value={b.projectedPurePremiumPer100} strong>{lineF4(l, b.projectedPurePremiumPer100)}</BuiltRow>
           <BuiltRow label={`Funding: ${funding}`} testId={`ri-${l}-built-clf`} value={b.funding.clf}>{f4(b.funding.clf)}</BuiltRow>
           <BuiltRow label="Admin, share of the rate" testId={`ri-${l}-built-admin`} value={b.expenses.admin}>{pct(b.expenses.admin)}</BuiltRow>
           <BuiltRow label="Risk control, share of the rate" testId={`ri-${l}-built-risk-control`} value={b.expenses.riskControl}>{pct(b.expenses.riskControl)}</BuiltRow>
           <BuiltRow label="Permissible loss ratio" testId={`ri-${l}-built-plr`} value={b.expenses.permissibleLossRatio}>{pct(b.expenses.permissibleLossRatio)}</BuiltRow>
-          <BuiltRow label="Pure premium × funding" testId={`ri-${l}-built-piece-pp`} value={b.pieces.purePremium}>{f4(b.pieces.purePremium)}</BuiltRow>
-          <BuiltRow label="+ Admin" testId={`ri-${l}-built-piece-admin`} value={b.pieces.admin}>{f4(b.pieces.admin)}</BuiltRow>
-          <BuiltRow label="+ Risk control" testId={`ri-${l}-built-piece-risk-control`} value={b.pieces.riskControl}>{f4(b.pieces.riskControl)}</BuiltRow>
-          <BuiltRow label="+ Reinsurance" testId={`ri-${l}-built-piece-reins`} value={b.pieces.reins}>{f4(b.pieces.reins)}</BuiltRow>
-          <BuiltRow label={`= ${ri.calendarYear} rate per $100`} testId={`ri-${l}-built-rate`} value={b.ratePer100} strong>{f4(b.ratePer100)}</BuiltRow>
+          <BuiltRow label="Pure premium × funding" testId={`ri-${l}-built-piece-pp`} value={b.pieces.purePremium}>{lineF4(l, b.pieces.purePremium)}</BuiltRow>
+          <BuiltRow label="+ Admin" testId={`ri-${l}-built-piece-admin`} value={b.pieces.admin}>{lineF4(l, b.pieces.admin)}</BuiltRow>
+          <BuiltRow label="+ Risk control" testId={`ri-${l}-built-piece-risk-control`} value={b.pieces.riskControl}>{lineF4(l, b.pieces.riskControl)}</BuiltRow>
+          <BuiltRow label="+ Reinsurance" testId={`ri-${l}-built-piece-reins`} value={b.pieces.reins}>{lineF4(l, b.pieces.reins)}</BuiltRow>
+          <BuiltRow label={`= ${ri.calendarYear} rate ${rateUnitLabel(l)}`} testId={`ri-${l}-built-rate`} value={b.ratePer100} strong>{lineF4(l, b.ratePer100)}</BuiltRow>
           {ri.chargedPer100 !== null && (
-            <BuiltRow label={`Rate charged in ${ri.calendarYear}`} testId={`ri-${l}-built-charged`} value={ri.chargedPer100}>{f4(ri.chargedPer100)}</BuiltRow>
+            <BuiltRow label={`Rate charged in ${ri.calendarYear}`} testId={`ri-${l}-built-charged`} value={ri.chargedPer100}>{lineF4(l, ri.chargedPer100)}</BuiltRow>
           )}
         </tbody>
       </table>
@@ -142,7 +150,7 @@ function Built({ ri }: { ri: RateIndication }) {
   );
 }
 
-function LineCard({ ri, hideBuild }: { ri: RateIndication; hideBuild: boolean }) {
+export function LineCard({ ri, hideBuild }: { ri: RateIndication; hideBuild: boolean }) {
   const l = ri.line;
   const p = ri.pure;
   const x = ri.expenses;
@@ -156,7 +164,10 @@ function LineCard({ ri, hideBuild }: { ri: RateIndication; hideBuild: boolean })
     pos === 'expected' ? `ri-${l}-expected` : `ri-${l}-level-${Math.round(pos * 100)}`;
   return (
     <div data-testid={`rate-indication-${l}`} className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-5">
-      <h3 className="text-base font-bold text-gray-900">{lineDisplayName(l)}</h3>
+      <div>
+        <h3 className="text-base font-bold text-gray-900">{lineDisplayName(l)}</h3>
+        <p data-testid={`ri-${l}-unit`} className="text-xs text-gray-500">Rates and pure premiums {rateUnitLabel(l)}</p>
+      </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-gray-200">
         <Section title="Pure Premium">
@@ -168,14 +179,14 @@ function LineCard({ ri, hideBuild }: { ri: RateIndication; hideBuild: boolean })
             {p.windowYears > 0 ? formatMillions(p.exposure, 1) : '—'}
           </Row>
           <Row label={`Indicated Pure Premium at ${p.rateLevelYear} Rate Level`} testId={`ri-${l}-pp`} value={p.purePremiumPer100}>
-            {rate(p.purePremiumPer100)}
+            {lineRate(l, p.purePremiumPer100)}
           </Row>
           <Space />
           <Row label="Annual Trend" testId={`ri-${l}-trend`} value={p.annualTrend}>{trendPct(p.annualTrend)}</Row>
           <Space />
           <Row label={`Projected Pure Premium for Program Year ${ri.calendarYear}`} testId={`ri-${l}-projected`}
             value={p.projectedPer100} strong>
-            {rate(p.projectedPer100)}
+            {lineRate(l, p.projectedPer100)}
           </Row>
           <Space />
           <Row label={`Indicated Rate Change from the ${p.rateLevelYear} Rate`} testId={`ri-${l}-change`} value={ri.indicatedRateChange ?? undefined}>
@@ -194,14 +205,14 @@ function LineCard({ ri, hideBuild }: { ri: RateIndication; hideBuild: boolean })
 
         <Section title="Indication at Various CLF">
           <Row label={`${programYear - 1} Rate`} testId={`ri-${l}-current`} value={ri.currentPer100 ?? undefined}>
-            {ri.currentPer100 === null ? '—' : rate(ri.currentPer100)}
+            {ri.currentPer100 === null ? '—' : lineRate(l, ri.currentPer100)}
           </Row>
           <Space />
           {ri.positions.map(pos => (
             <div key={String(pos.position)} className="flex items-baseline justify-between gap-4 py-1 text-sm text-gray-700">
               <span>{levelLabel(pos.position)}</span>
               <span className="flex gap-4 font-mono tabular-nums whitespace-nowrap">
-                <span data-testid={levelId(pos.position)} data-value={pos.ratePer100}>{rate(pos.ratePer100)}</span>
+                <span data-testid={levelId(pos.position)} data-value={pos.ratePer100}>{lineRate(l, pos.ratePer100)}</span>
                 <span className="w-14 text-right" data-value={pos.change ?? undefined}>{signed(pos.change)}</span>
               </span>
             </div>
@@ -215,12 +226,12 @@ function LineCard({ ri, hideBuild }: { ri: RateIndication; hideBuild: boolean })
         <div className="max-w-md">
           <h4 className="text-sm font-semibold text-gray-800 pb-2 mb-2 border-b border-gray-300">Reinsurance</h4>
           {ri.reinsurance.map(r => (
-            <Row key={r.id} label={r.name} testId={`ri-${l}-reins-${r.id}`} value={r.pricePer100}>{rate(r.pricePer100)}</Row>
+            <Row key={r.id} label={r.name} testId={`ri-${l}-reins-${r.id}`} value={r.pricePer100}>{lineRate(l, r.pricePer100)}</Row>
           ))}
           {/* THE AGGREGATE COVER ON ATTRITIONAL LOSSES, beside the per-claim covers (utils/aggregateCover). */}
           <h4 className="text-sm font-semibold text-gray-800 pt-4 pb-2 mb-2 border-b border-gray-300" data-testid={`ri-${l}-agg-covers`}>{AGGREGATE_COVER_TITLE}</h4>
           {ri.aggregateCovers.map(r => (
-            <Row key={r.id} label={r.name} testId={`ri-${l}-agg-${r.id}`} value={r.pricePer100}>{rate(r.pricePer100)}</Row>
+            <Row key={r.id} label={r.name} testId={`ri-${l}-agg-${r.id}`} value={r.pricePer100}>{lineRate(l, r.pricePer100)}</Row>
           ))}
         </div>
         {/* EVENT LIKELIHOODS, beside the cover prices — in every game (COVERS_IN_EVERY_GAME; utils/eventLikelihoods). */}

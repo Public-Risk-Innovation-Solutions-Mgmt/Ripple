@@ -22,7 +22,8 @@ import { lineDisplayName } from '../utils/lineDisplay';
 import { lookupCLF } from '../utils/simulationEngine';
 import { hasStaticClf, RESERVE_MARGIN_CONFIDENCE, staticClf } from '../data/clfTables';
 import type { FundingConsequence } from '../utils/fundingConsequence';
-import { pieceCents, ratePieces, type UnderwritingFigures } from '../game/derivations';
+import { pieceCents, ratePieces, type RatePieceColumn, type UnderwritingFigures } from '../game/derivations';
+import { RATE_DISPLAY_FACTOR, rateUnitLabel } from '../utils/rateDisplay';
 import { RENEWAL_CUT_STEPS, renewalDeclines } from '../utils/renewalUnderwriting';
 import { EXPERIENCE_MOD } from '../utils/memberExperienceMod';
 import { REENROLLMENT_COOLDOWN_YEARS } from '../utils/membershipHistory';
@@ -564,12 +565,19 @@ function FundingLevelControl({ d, fundingConsequence, setFundingLevel, setFundin
 // different statement from reinsurance costing nothing. The same empty-cell-is-
 // not-a-zero rule the Actuarial exhibit follows.
 // ============================================================================
-function NewRatePanel({ n, prior }: {
+function NewRatePanel({ n, prior, line }: {
   n: NonNullable<FundingConsequence['newStack']>;
   prior?: LineResultSet;
+  line: CoverageLine;
 }) {
+  // ⚠ IN THE LINE'S DISPLAY UNIT (utils/rateDisplay): per $100 on WC and GL,
+  // per $100,000 of TIV on Property (the engine's per-$100 figure x 1,000).
+  // Each column is scaled BEFORE it is rounded to cents, so the rows still add
+  // to the rate exactly. data-value stays the engine's per-$100 figure.
+  const factor = RATE_DISPLAY_FACTOR[line];
+  const money2 = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   // A whole number of cents, as printed.
-  const c2 = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+  const c2 = (cents: number) => `$${money2(cents / 100)}`;
   // ⚠ THE CHANGE IS THE FIGURE; LAST YEAR'S RATE IS THE FOOTNOTE TO IT. A rate
   // on its own asks the reader to do the subtraction, and the subtraction is
   // the only part they actually want — "my rate went up 7%" is the sentence,
@@ -586,7 +594,8 @@ function NewRatePanel({ n, prior }: {
   // at $0.39 on Property two decimals cannot — $0.39 to $0.40 is anything from
   // 1.3% to 3.8%. A footnote that contradicts the figure it explains is worse
   // than no footnote.
-  const d4 = (v: number) => `$${v.toFixed(4)}`;
+  // (Per $100,000 of TIV two decimals already reconstruct it: $389.62.)
+  const d4 = (v: number) => (factor === 1 ? `$${v.toFixed(4)}` : `$${money2(v * factor)}`);
   const chg = (now: number, before: number | undefined, what: string) => {
     if (before === undefined || !(before > 0)) {
       return <span className="text-black" title={`no ${what} was recorded for last year`}>—</span>;
@@ -612,7 +621,11 @@ function NewRatePanel({ n, prior }: {
   // cost per $100 ($0.00 at 0%). Indicated stays at
   // Expected, self-funded. See ratePieces.
   const pieces = ratePieces(n);
-  const ind = pieceCents(pieces.indicated), yours = pieceCents(pieces.yours);
+  const scaled = (c: RatePieceColumn): RatePieceColumn => ({
+    purePremium: c.purePremium * factor, admin: c.admin * factor, riskControl: c.riskControl * factor,
+    reins: c.reins * factor, rate: c.rate * factor,
+  });
+  const ind = pieceCents(scaled(pieces.indicated)), yours = pieceCents(scaled(pieces.yours));
   const rows: Array<[string, string, string, string]> = [
     ['Pure premium', 'pure-premium', c2(ind.purePremium), c2(yours.purePremium)],
     [`+ Admin (${(n.adminShare * 100).toFixed(0)}% of premium)`, 'admin', c2(ind.admin), c2(yours.admin)],
@@ -638,7 +651,7 @@ function NewRatePanel({ n, prior }: {
       <table className="w-full">
         <thead>
           <tr className="text-left text-gray-500">
-            <th className="font-medium py-1" />
+            <th data-testid="new-rate-unit" className="font-normal py-1 text-[10px] text-gray-500">{rateUnitLabel(line)}</th>
             <th className="font-medium py-1 text-right">Indicated<div className="font-normal text-[10px]">expected, self-funded</div></th>
             <th className="font-medium py-1 text-right">Your rate<div className="font-normal text-[10px]">funding level, with reinsurance</div></th>
           </tr>
@@ -714,7 +727,7 @@ function FundingConsequencePanel({ c, lastLineResult, line }: { c: FundingConseq
   // underfunding sentence. Two of those move elsewhere rather than vanishing;
   // see docs/PENDING_MULTIPLAYER.md.
   if (c.newStack) {
-    return <NewRatePanel n={c.newStack} prior={lastLineResult} />;
+    return <NewRatePanel n={c.newStack} prior={lastLineResult} line={line} />;
   }
 
   return (

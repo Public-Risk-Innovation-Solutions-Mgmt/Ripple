@@ -2056,7 +2056,29 @@ const BASELINE = process.env.RENDER_BASELINE
 // Property, the seven row labels for the two further lines, and each line's
 // figures for the history and played years — no other word. Every line view and
 // every one- or two-line pool's screens match. 172 match.
-  ?? path.join(__dirname, '../../baselines/RENDER_IDENTITY_v158.json');
+// v160: PROPERTY'S RATE PER $100,000 OF TIV (wip/property-rate-per-100k, on
+// aws 51addc7). Display only. The control: aws 51addc7's own build reproduces
+// v158 here 174 of 174. Word-diffed (RENDER_TEXT_DIR both sides), 40 move —
+// Rate Indication 10, Decisions 16, Annual Statement 14 — and every word moved
+// is one of:
+//   PROPERTY'S RATES (every figure moved, each removed and added in pairs): the engine's
+//     per-$100 figure x 1,000, to the cent — the Rate Indication's Property
+//     card, the Decisions page's new-rate panel and "from $..." beneath "vs last
+//     year", the statement's Current Rate.
+//   THE UNIT NAMED: "Rates and pure premiums per $100" / "per $100,000 of TIV"
+//     under each Rate Indication card (16 — every line, the cards sitting side
+//     by side); the new-rate panel's unit heading ("per $100" on WC and GL,
+//     "per $100,000 of TIV" on Property); "per $100,000 of TIV" after the
+//     Property statement's Current Rate; the Market Survey section's "Rate (per
+//     $100,000 of TIV)" head on Property and each line's unit after its rate on
+//     the Pool ("WC $4.00 per $100 (+0.3%)") — why the WC and GL games' Pool
+//     statements move.
+//   THE STATEMENT'S UNITS LINE: "rates per $100 of exposure." becomes "rates
+//     per $100,000 of TIV." on a Property statement and a Property-only pool, and
+//     "rates per $100 of exposure, Property's per $100,000 of TIV." on a mixed
+//     pool (8).
+// No percentage, no dollar amount, no exposure and no other word moves. 134 match.
+  ?? path.join(__dirname, '../../baselines/RENDER_IDENTITY_v160.json');
 const WRITE = process.argv.includes('--write');
 const BASE_URL = process.env.RENDER_URL ?? 'http://127.0.0.1:4173';
 // The image ships chromium 1194; a newer `playwright` expects its own build and

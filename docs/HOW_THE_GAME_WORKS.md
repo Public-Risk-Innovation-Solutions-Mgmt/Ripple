@@ -188,7 +188,8 @@ figures, the decisions played). Full results, claims and the worlds are never st
 
 **Market Survey (teams, viewers) and the Teams tab (host)** are one table, on the pool or a line: team, Ripple
 Ranking, premium to surplus, rate and change, admin expense, combined ratio, net surplus, market share. A team's own
-row is highlighted.
+row is highlighted. The rate is per $100 on WC and GL and per $100,000 of TIV on Property (section 6); on the pool
+each line's rate is labelled with its unit.
 
 - **Order:** rows run by Ripple Ranking, 1st at the top. Teams tied on a rank stay together, by name; a team with
   nothing posted for the year comes last.
@@ -394,6 +395,12 @@ value, its reason and the measurements are in `pricingParameters.ts` ("MARKET VE
   funding about 8–10% below Expected's rate and 90% about 19–23% above. Required capital reads the same table.
 - **Reinsurance** is added at its price, outside the divisor.
 - **Pricing never sees shocks:** a shock-free twin of the game supplies the experience.
+- **Units shown:** WC and GL rates are shown per $100 of payroll or exposure. Property rates are shown **per
+  $100,000 of TIV** (the engine's per-$100 rate × 1,000, to the cent) on the Decisions page, the Rate Indication
+  (including "How the rate was built"), the Annual Statement's Current Rate (screen, Excel and PDF), the Market Survey
+  and the host's Teams tab. This is a display change only: the engine, premiums, results, rate changes in % and the
+  market's comparisons (which use ratios) are unchanged. Where lines appear together (the Pool view), each rate is
+  labelled with its own unit. The Year Walkthrough audit still shows the engine's per-$100 figures.
 
 **Decisions, per line:** funding; non-renewal and new members; dividend or assessment (−$15M to +$15M); risk
 control (0–5% of the rate before reinsurance); a per-claim cover (None or one of eight layers, e.g. $9M xs $1M);

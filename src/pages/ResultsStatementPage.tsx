@@ -13,7 +13,7 @@ import type { GameState, LineView } from '../types/simulation';
 import { statementYears } from '../utils/resultsStatement';
 import {
   ALL_YEARS_LABEL, allYearsCell, buildTemplateStatement, statementFilename, cellBorders, figureText, isBlockName, RENAMED_HEADINGS, showsPrior, shownFigure,
-  TEMPLATE_ROWS, type TemplateRow, type TemplateStatement,
+  statementUnitsText, TEMPLATE_ROWS, type TemplateRow, type TemplateStatement,
 } from '../utils/annualStatementTemplate';
 import { buildAnnualStatementXlsx } from '../utils/annualStatementExport';
 import { buildAnnualStatementPdf } from '../utils/annualStatementPdf';
@@ -471,7 +471,7 @@ export default function ResultsStatementPage({ gameState, lineView, standings }:
         <div className="flex items-end justify-between flex-wrap gap-3 px-3">
           <div>
             <h1 className="text-lg font-semibold text-black">Annual Statement — {scope}</h1>
-            <p className="text-xs text-black mt-1">Dollars in thousands. Exposure in $M; rates per $100 of exposure.</p>
+            <p data-testid="statement-units" className="text-xs text-black mt-1">{statementUnitsText(ts)}</p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <select

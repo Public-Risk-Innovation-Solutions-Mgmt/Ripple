@@ -108,7 +108,9 @@ import { fullTowerOption } from '../../src/utils/reinsuranceOptions';
 import {
   allYearsCell, buildTemplateStatement, hasAllYears, INSERTED_AFTER_TEMPLATE_ROW, INSERTED_LABEL, isInsertedRow, LABEL_CHANGES, SETTLEMENT_SPREAD,
   showsPrior, shownFigure, TEMPLATE_ROW_OF, TEMPLATE_ROWS, type Figure, type TemplateStatement, isPerLineLayout, standardRowOf, type TemplateRow,
+  PROPERTY_RATE_LABEL,
 } from '../../src/utils/annualStatementTemplate';
+import { RATE_DISPLAY_FACTOR } from '../../src/utils/rateDisplay';
 import { deriveSubRng } from '../../src/utils/random';
 import { marketSeedOf } from '../../src/utils/bookUnits';
 import { programYearsOf, statementYears } from '../../src/utils/resultsStatement';
@@ -430,7 +432,9 @@ function tieOut(gs: GameState, ts: TemplateStatement, scope: LineView): string[]
     // ($M, so to $5,000) and the renewal and new business it is made of unrounded.
     windowResults.forEach((_, j) => { const i = j + 1; if (Math.abs(g('exposure')[i]! - g('newBusiness')[i]! - g('renewal')[i]!) > 0.005 * uwLines.length + 1e-9) sub.push(`written ≠ new + renewal [${i}]: ${g('exposure')[i]} vs ${g('newBusiness')[i]! + g('renewal')[i]!}`); });
     const rate = (x: LineResultSet) => x.finalRatePer100 ?? x.ratePer100;
-    rowTies('rate', g('rate'), cols.map(r => (r ? val(ln(r, x => rate(x) * x.writtenExposure) / ln(r, x => x.writtenExposure)) : null)), sub);
+    // Shown in the lines' unit (wip/property-rate-per-100k): Property's per $100,000 of TIV, the engine's per-$100 rate x 1,000.
+    const unit = RATE_DISPLAY_FACTOR[uwLines[0]];
+    rowTies('rate', g('rate'), cols.map(r => (r ? val(ln(r, x => rate(x) * x.writtenExposure) / ln(r, x => x.writtenExposure) * unit) : null)), sub);
     out.push(...sub.map(x => tag + x));
     A3_EXERCISE.underwritingFigures += g('exposure').filter(x => x !== null).length;
   }
@@ -810,7 +814,9 @@ function layoutDiffs(ws: XLSX.WorkSheet, ts: TemplateStatement, decisions?: Deci
   for (let r = 0; r < N; r++) {
     const std = standardRowOf(r, rows);
     const heading = lineHeadingAt(rows, r);
-    const want = heading ?? expectedLabel(std);
+    // Property's Current Rate names its unit (wip/property-rate-per-100k): the row shown per $100,000 of TIV.
+    const rr = rows[r];
+    const want = heading ?? (rr.kind === 'figure' && rr.format === 'rateTiv' ? PROPERTY_RATE_LABEL : expectedLabel(std));
     if (labelAt(ws, r) !== want) out.push(`row ${r + 1}: "${labelAt(ws, r)}" ≠ "${want}" (template "${isInsertedRow(std) ? '' : labelAt(tws, tRowOf(std))}")`);
     const wantBlank = heading === null && !isInsertedRow(std) && blankAt(tws, tRowOf(std));
     if (blankAt(ws, r) !== wantBlank) out.push(`row ${r + 1}: ${blankAt(ws, r) ? 'blank' : 'not blank'}, template ${wantBlank ? 'blank' : 'not blank'}`);

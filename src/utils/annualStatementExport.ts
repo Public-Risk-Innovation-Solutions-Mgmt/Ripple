@@ -42,6 +42,8 @@ export const STATEMENT_NUMBER_FORMAT: Record<FigureFormat, string> = {
   ratio: '0.00;[Red]-0.00',
   exposure: '#,##0.0;[Red]-#,##0.0',
   rate: '0.000;[Red]-0.000',
+  // Property's rate per $100,000 of TIV (utils/rateDisplay), to the cent.
+  rateTiv: '#,##0.00;[Red]-#,##0.00',
 };
 
 /** The columns a statement row spans, A to I — I is All Years: the template's own. */

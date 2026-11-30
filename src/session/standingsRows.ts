@@ -13,6 +13,7 @@
 import { latestKnownRoomYear } from '../utils/knownYears';
 import { formatPct } from '../utils/formatters';
 import { rippleScoreRanks } from '../utils/rippleScore';
+import { displayRate, rateUnitLabel } from '../utils/rateDisplay';
 import type { CoverageLine, LineView } from '../types/simulation';
 import type { RoomMarketShares, StandingFigures, StandingSummary, StandingTeam } from './contract';
 import { teamDisplayName } from './contract';
@@ -60,22 +61,32 @@ export function rowState(team: StandingTeam, view: LineView, reportingYear: numb
   return { kind: 'reported', figures, pool: view === 'pool' ? posted.byLine : undefined };
 }
 
-/** "$3.20 (+2.1%)": a line's rate per $100 and its change on the year before. */
-export function rateText(f: StandingFigures | undefined): string | undefined {
+/**
+ * "$3.20 (+2.1%)": a line's rate and its change on the year before, in the
+ * line's display unit (utils/rateDisplay) — Property's per $100,000 of TIV,
+ * the posted per-$100 rate x 1,000, always with its unit ("$389.62 per
+ * $100,000 of TIV (+2.1%)"). `withUnit` names WC's and GL's "per $100" too —
+ * the pool, where the lines' units sit side by side. The change is a ratio
+ * and does not move.
+ */
+export function rateText(f: StandingFigures | undefined, line: CoverageLine, withUnit = false): string | undefined {
   if (f?.ratePer100 === undefined) return undefined;
   const change = f.rateChange === undefined ? ''
     : ` (${f.rateChange >= 0 ? '+' : '−'}${Math.abs(f.rateChange * 100).toFixed(1)}%)`;
-  return `$${f.ratePer100.toFixed(2)}${change}`;
+  const shown = displayRate(line, f.ratePer100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const unit = withUnit || line === 'Property' ? ` ${rateUnitLabel(line)}` : '';
+  return `$${shown}${unit}${change}`;
 }
 
 /**
  * A row's rate cell, as lines of text: a line view's own rate, or on the pool
- * each line's ("WC $3.20 (+2.1%)"), since the lines' units differ. "—" for none.
+ * each line's with its unit ("WC $3.20 per $100 (+2.1%)"), since the lines'
+ * units differ. "—" for none.
  */
 export function rateLines(state: Extract<RowState, { kind: 'reported' }>, view: LineView, lines: readonly CoverageLine[]): string[] {
-  if (view !== 'pool') return [rateText(state.figures) ?? '—'];
+  if (view !== 'pool') return [rateText(state.figures, view) ?? '—'];
   if (lines.length === 0) return ['—'];
-  return lines.map(l => `${l} ${rateText(state.pool?.[l]) ?? '—'}`);
+  return lines.map(l => `${l} ${rateText(state.pool?.[l], l, true) ?? '—'}`);
 }
 
 /**
@@ -162,3 +173,11 @@ export function sharesForYear(
 ): RoomMarketShares | undefined {
   return marketSharesByYear?.[String(year)] ?? (year === latest ? marketShares : undefined);
 }
+
+/**
+ * THE RATE COLUMN'S HEADING: "Rate", and on the Property view its unit too —
+ * "Rate (per $100,000 of TIV)" (utils/rateDisplay). The pool's cells each name
+ * their own unit, and WC's and GL's stay per $100 as they always were.
+ */
+export const rateHead = (view: LineView): string =>
+  view === 'Property' ? `Rate (${rateUnitLabel('Property')})` : 'Rate';

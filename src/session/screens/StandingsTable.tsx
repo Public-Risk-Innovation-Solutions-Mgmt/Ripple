@@ -21,7 +21,7 @@
 
 import { useState } from 'react';
 import {
-  POOL_SHARE_NOTE, orderByRanking, ranksFor, rateText, reportingYearOf, rowState, selectableYears, shareOf, sharesForYear, yearLabel,
+  POOL_SHARE_NOTE, orderByRanking, ranksFor, rateHead, rateText, reportingYearOf, rowState, selectableYears, shareOf, sharesForYear, yearLabel,
 } from '../standingsRows';
 import { ordinal } from '../../utils/rippleScore';
 import { Layers, HardHat, Scale, Building2 } from 'lucide-react';
@@ -132,7 +132,7 @@ export default function StandingsTable({
               <th className="px-5 py-2 font-medium">Team</th>
               <th className="px-5 py-2 font-medium">Ripple Ranking</th>
               <th className="px-5 py-2 font-medium">Premium to surplus</th>
-              <th className="px-5 py-2 font-medium" title="Per $100 of exposure, with this year's change">Rate</th>
+              <th data-testid="teams-rate-head" className="px-5 py-2 font-medium" title={`${effectiveView === 'Property' ? 'Per $100,000 of TIV' : effectiveView === 'pool' ? 'Each line in its own unit' : 'Per $100 of exposure'}, with this year's change`}>{rateHead(effectiveView)}</th>
               <th className="px-5 py-2 font-medium" title="This year's admin expense, as a share of premium">Admin expense</th>
               <th data-testid="teams-cr-head" className="px-5 py-2 font-medium" title="The year's own, as on the team's Annual Statement and top bar">
                 {reportingYear < 0 ? 'Combined ratio' : `Combined ratio ${startingYear + reportingYear - 1}`}
@@ -177,12 +177,12 @@ export default function StandingsTable({
                       </td>
                       <td data-testid={`rate-${t.name}`} className="px-5 py-2.5 font-mono text-slate-700">
                         {effectiveView !== 'pool'
-                          ? (rateText(state.figures) ?? <span className="text-black">—</span>)
+                          ? (rateText(state.figures, effectiveView) ?? <span className="text-black">—</span>)
                           // THE POOL: each line's rate, since the lines' units differ.
                           : t.lines.length === 0 ? <span className="text-black">—</span>
                           : t.lines.map(l => (
                             <span key={l} className="block whitespace-nowrap text-xs">
-                              {l} {rateText(state.pool?.[l]) ?? <span className="text-black">—</span>}
+                              {l} {rateText(state.pool?.[l], l, true) ?? <span className="text-black">—</span>}
                             </span>
                           ))}
                       </td>
