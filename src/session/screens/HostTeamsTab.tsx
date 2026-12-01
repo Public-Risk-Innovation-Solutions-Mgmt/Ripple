@@ -5,7 +5,7 @@
 // trouble, not diagnosing why. Per line and for the pool: Team · Ripple Ranking (a
 // PLACEHOLDER until the real score is designed: the team's rank by the pool's
 // net surplus, "1st" for the highest, ties sharing a rank — utils/rippleScore)
-// · Premium to surplus · Rate (per $100, with
+// · Premium to surplus · Rate (per $100; Property per $100,000 of TIV, with
 // the year's change) · Admin expense (the year's, over premium) · Combined ratio
 // (the year's own — the team's statement's newest column and its top-bar figure —
 // headed with the year, on the combined-ratio colour scale) · Net

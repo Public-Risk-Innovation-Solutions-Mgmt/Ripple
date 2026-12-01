@@ -1462,7 +1462,23 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 //     block; every cell below it shifted down 23 rows and otherwise unchanged (0
 //     mismatches after the shift), the sheet still B to I as #122 left it.
 // No other line differs; the other 42 workbooks are byte-identical.
-const BASELINE = path.join(__dirname, '../../baselines/SOLO_EXPORT_GUARD_v157.json');
+// v159: PROPERTY'S RATE PER $100,000 OF TIV (wip/property-rate-per-100k, on
+// aws 51addc7). Display only. The control: aws 51addc7 reproduces v157 here 48
+// of 48. Text-diffed (GUARD_TEXT_DIR both sides, shown, raw and borders): the
+// 24 Results workbooks are byte-identical; the 24 statement workbooks move, and
+// every moved line is one of:
+//   PROPERTY'S CURRENT RATE (36 rows: the Property sheet's and the mixed Pool's
+//     Property row, shown and raw) — relabelled "Current Rate per $100,000 of
+//     TIV", each figure the engine's per-$100 rate x 1,000 (format #,##0.00).
+//     Its % Change Over Prior is worked from the engine's rate, so it is
+//     byte-identical.
+//   THE MARKET SURVEY SECTION — on the Property sheet the Rate head reads "Rate
+//     (per $100,000 of TIV)" and the rate cell "$408.54 per $100,000 of TIV
+//     (+6.9%)"; on every Pool sheet each line's rate names its unit ("WC $4.79
+//     per $100 (+3.2%)", "Property $408.54 per $100,000 of TIV (+6.9%)"). That
+//     is why the one-line WC and GL games move: their Pool sheet's survey row.
+// No border, no other label and no other figure moves; no row added or removed.
+const BASELINE = path.join(__dirname, '../../baselines/SOLO_EXPORT_GUARD_v159.json');
 
 const sha = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
 

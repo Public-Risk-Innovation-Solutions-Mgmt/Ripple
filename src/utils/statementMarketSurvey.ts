@@ -32,7 +32,7 @@
 
 import { buildStandings } from '../session/standings';
 import {
-  POOL_SHARE_NOTE, orderByRanking, ranksFor, rateLines, reportingYearOf, rowState, shareOf, shareText, sharesForYear,
+  POOL_SHARE_NOTE, orderByRanking, ranksFor, rateHead, rateLines, reportingYearOf, rowState, shareOf, shareText, sharesForYear,
 } from '../session/standingsRows';
 import { summarize } from '../session/client/results';
 import { gameHistory } from './gameHistory';
@@ -161,7 +161,7 @@ export function buildMarketSurveyTable(gs: GameState, ts: TemplateStatement, sta
   return {
     scopeName: view === 'pool' ? 'Pool' : lineDisplayName(view),
     yearText: reportingYear < 0 ? 'No results known yet' : `Results for ${calendar}`,
-    heads: ['Team', 'Ripple Ranking', 'Premium to surplus', 'Rate', 'Admin expense',
+    heads: ['Team', 'Ripple Ranking', 'Premium to surplus', rateHead(view), 'Admin expense',
       reportingYear < 0 ? 'Combined ratio' : `Combined ratio ${calendar}`, 'Net surplus', 'Market share'],
     rows,
     ...(note ? { note } : {}),

@@ -24,7 +24,7 @@
 // ============================================================================
 import {
   ALL_YEARS_LABEL, allYearsCell, cellBorders, figureText, isBlockName, showsPrior, shownFigure, statementsForView,
-  TEMPLATE_ROWS, type TemplateRow, type TemplateStatement,
+  STATEMENT_UNITS_TEXT, statementUnitsText, TEMPLATE_ROWS, type TemplateRow, type TemplateStatement,
 } from './annualStatementTemplate';
 import type { GameState, LineView } from '../types/simulation';
 import { buildDecisionsTable, DECISIONS_TITLE, type DecisionsTable } from './statementDecisions';
@@ -53,7 +53,8 @@ const RED: [number, number, number] = [220, 38, 38];
 /** Page header text: the pool, the line, the year the statement stands at. */
 export const pdfHeaderText = (poolName: string, ts: TemplateStatement) =>
   `${poolName} - ${ts.scopeName} - Annual Statement as of 12/31/${ts.years.at(-1) ?? ''}`;
-export const PDF_UNITS_TEXT = 'Dollars in thousands. Exposure in $M; rates per $100 of exposure.';
+/** The units line, by statement (statementUnitsText): Property's rate per $100,000 of TIV where it is shown. */
+export const PDF_UNITS_TEXT = STATEMENT_UNITS_TEXT;
 export const pdfFooterText = (page: number, pages: number) => `Page ${page} of ${pages}`;
 /** A figure as the PDF writes it: the page's text, with "-" for "−" (Helvetica has no U+2212). */
 export const pdfFigureText = (text: string) => text.replace(/−/g, '-');
@@ -302,11 +303,12 @@ export async function buildStatementsPdf(statements: TemplateStatement[], poolNa
   doc.setFontSize(PDF_FONT_SIZE);
   let first = true;
   const headers: string[] = [];
+  const units: string[] = [];
   for (const ts of statements) {
     for (const rows of pdfPagePlan(ts.rows)) {
       if (!first) doc.addPage('letter', 'landscape');
       first = false;
-      headers.push(pdfHeaderText(poolName, ts));
+      headers.push(pdfHeaderText(poolName, ts)); units.push(statementUnitsText(ts));
       let y = TOP;
       for (const i of rows) { drawRow(doc, ts.rows[i], i, y, ts, negativeRgb); y += heightOf(i, ts.rows); }
     }
@@ -315,7 +317,7 @@ export async function buildStatementsPdf(statements: TemplateStatement[], poolNa
     if (survey) {
       for (const lines of pdfSurveyPlan(survey)) {
         doc.addPage('letter', 'landscape');
-        headers.push(pdfHeaderText(poolName, ts));
+        headers.push(pdfHeaderText(poolName, ts)); units.push(statementUnitsText(ts));
         drawMarketSurvey(doc, survey, lines, negativeRgb);
       }
     }
@@ -324,7 +326,7 @@ export async function buildStatementsPdf(statements: TemplateStatement[], poolNa
     if (table) {
       for (const lines of pdfDecisionsPlan(table)) {
         doc.addPage('letter', 'landscape');
-        headers.push(pdfHeaderText(poolName, ts));
+        headers.push(pdfHeaderText(poolName, ts)); units.push(statementUnitsText(ts));
         drawDecisions(doc, table, lines, negativeRgb);
       }
     }
@@ -337,7 +339,7 @@ export async function buildStatementsPdf(statements: TemplateStatement[], poolNa
     doc.setFontSize(HEADER_FONT_SIZE);
     doc.setTextColor(0, 0, 0);
     doc.text(headers[p - 1], MARGIN_X, 26);
-    doc.text(PDF_UNITS_TEXT, PDF_PAGE.width - MARGIN_X, 26, { align: 'right' });
+    doc.text(units[p - 1], PDF_PAGE.width - MARGIN_X, 26, { align: 'right' });
     doc.text(pdfFooterText(p, pages), PDF_PAGE.width / 2, PDF_PAGE.height - 16, { align: 'center' });
     doc.setFontSize(PDF_FONT_SIZE);
   }

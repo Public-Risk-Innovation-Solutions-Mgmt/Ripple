@@ -202,7 +202,13 @@ async function pdfDiffs(bytes: ArrayBuffer, statements: TemplateStatement[], gs:
   // Pages by statement, in order, each statement's pages consecutive and opening with its first title.
   let at = 0;
   for (const ts of statements) {
-    const head = `${POOL} - ${ts.scopeName} - Annual Statement as of 12/31/${ts.years.at(-1)} | Dollars in thousands. Exposure in $M; rates per $100 of exposure.`;
+    // The units line names Property's rate per $100,000 of TIV wherever the statement shows it
+    // (wip/property-rate-per-100k): its own statement, or a Pool with Property beside WC or GL.
+    const lines = gs.setup.activeLines;
+    const units = ts.scope === 'Property' || (ts.scope === 'pool' && lines.length === 1 && lines[0] === 'Property')
+      ? 'rates per $100,000 of TIV.'
+      : ts.scope === 'pool' && lines.includes('Property') ? 'rates per $100 of exposure, Property\'s per $100,000 of TIV.' : 'rates per $100 of exposure.';
+    const head = `${POOL} - ${ts.scopeName} - Annual Statement as of 12/31/${ts.years.at(-1)} | Dollars in thousands. Exposure in $M; ${units}`;
     const mine: Page[] = [];
     while (at < pages.length && pages[at].header === head) mine.push(pages[at++]);
     if (mine.length === 0) { out.push(`${ts.scopeName}: no page with its header (next page reads "${pages[at]?.header ?? 'nothing'}")`); continue; }

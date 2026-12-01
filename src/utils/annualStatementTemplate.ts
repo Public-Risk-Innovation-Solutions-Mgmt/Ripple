@@ -60,13 +60,15 @@ import {
   type AnnualStatement, type AyBlock, type StatementSection,
 } from './resultsStatement';
 import { lineDisplayName } from './lineDisplay';
+import { displayRate, rateUnitLabel } from './rateDisplay';
 import { TEMPLATE_BORDERS } from './annualStatementBorders';
 import { marketSeedOf } from './bookUnits';
 import { deriveSubRng } from './random';
 import { fixedAdminOf, showsAdminSplit } from './fixedAdmin';
 import type { CoverageLine, GameState, LineResultSet, LineView, ResultSet } from '../types/simulation';
 
-export type FigureFormat = 'dollars' | 'pct' | 'ratio' | 'exposure' | 'rate';
+/** 'rateTiv': Property's rate per $100,000 of TIV (utils/rateDisplay), to the cent. */
+export type FigureFormat = 'dollars' | 'pct' | 'ratio' | 'exposure' | 'rate' | 'rateTiv';
 
 /** One template row. `label` is the template's text exactly, spaces included. */
 export type TemplateRow =
@@ -303,10 +305,54 @@ export const standardRowOf = (i: number, rows: readonly TemplateRow[] = TEMPLATE
 
 const perLineLayouts = new Map<string, readonly TemplateRow[]>();
 const perLineBase = new Map<readonly TemplateRow[], readonly TemplateRow[]>();
+// A layout with Property's Current Rate row in its own unit, and the layout it relabels (withPropertyRateUnit).
+const propertyUnitSource = new Map<readonly TemplateRow[], readonly TemplateRow[]>();
+const propertyUnitLayouts = new Map<string, readonly TemplateRow[]>();
 /** The layout a statement's rows were built on: TEMPLATE_ROWS or ADMIN_SPLIT_ROWS, a per-line pool's included. */
-export const baseLayoutOf = (rows: readonly TemplateRow[]): readonly TemplateRow[] => perLineBase.get(rows) ?? rows;
+export const baseLayoutOf = (rows: readonly TemplateRow[]): readonly TemplateRow[] => {
+  const src = propertyUnitSource.get(rows) ?? rows;
+  return perLineBase.get(src) ?? src;
+};
 /** Whether a statement's rows are a per-line pool's (perLineUnderwritingRows). */
-export const isPerLineLayout = (rows: readonly TemplateRow[]): boolean => perLineBase.has(rows);
+export const isPerLineLayout = (rows: readonly TemplateRow[]): boolean => perLineBase.has(propertyUnitSource.get(rows) ?? rows);
+
+/** Property's Current Rate row's label: the rate per $100,000 of TIV (utils/rateDisplay). */
+export const PROPERTY_RATE_LABEL = `Current Rate ${rateUnitLabel('Property')}`;
+
+/**
+ * THE STATEMENT'S UNITS LINE, under its title on the screen and in the PDF's
+ * page header: rates per $100 of exposure, and where Property's Current Rate is
+ * shown (its own statement, or the Pool's Property rows) per $100,000 of TIV.
+ */
+export const STATEMENT_UNITS_TEXT = 'Dollars in thousands. Exposure in $M; rates per $100 of exposure.';
+export function statementUnitsText(ts: Pick<TemplateStatement, 'scope' | 'rows'>): string {
+  const tiv = ts.rows.find(r => r.kind === 'figure' && r.format === 'rateTiv');
+  if (!tiv || tiv.kind !== 'figure') return STATEMENT_UNITS_TEXT;
+  // Its plain 'rate' row: every rate on it is Property's (its own statement, or a Property-only pool).
+  return tiv.key === 'rate'
+    ? `Dollars in thousands. Exposure in $M; rates ${rateUnitLabel('Property')}.`
+    : `Dollars in thousands. Exposure in $M; rates per $100 of exposure, Property's ${rateUnitLabel('Property')}.`;
+}
+/**
+ * THE LAYOUT `rows` WITH PROPERTY'S CURRENT RATE ROW IN ITS OWN UNIT — display
+ * only: the row whose key is in `keys` ('rate' on a Property statement, or
+ * 'rate@Property' on a per-line pool's) labelled per $100,000 of TIV and shown
+ * to the cent ('rateTiv'); its figures are the engine's per-$100 rate x 1,000.
+ * Every other row is the layout's own, and the copy stands on the same
+ * template rows (LAYOUT_STANDARD), so borders, All Years and pages are
+ * unchanged. One array per (layout, keys), known by identity like the others.
+ */
+function withPropertyRateUnit(rows: readonly TemplateRow[], keys: readonly string[]): readonly TemplateRow[] {
+  const id = `${[...perLineLayouts.entries()].find(([, v]) => v === rows)?.[0] ?? (rows === ADMIN_SPLIT_ROWS ? 'split' : 'template')}|${keys.join(',')}`;
+  const known = propertyUnitLayouts.get(id);
+  if (known) return known;
+  const out = rows.map(r => (r.kind === 'figure' && keys.includes(r.key)
+    ? { ...r, label: PROPERTY_RATE_LABEL, format: 'rateTiv' as const } : r));
+  LAYOUT_STANDARD.set(out, LAYOUT_STANDARD.get(rows) ?? rows.map((_, i) => i));
+  propertyUnitSource.set(out, rows);
+  propertyUnitLayouts.set(id, out);
+  return out;
+}
 /**
  * The layout `base` (TEMPLATE_ROWS or ADMIN_SPLIT_ROWS) with its Underwriting
  * rows repeated per line: each line's name as a heading, then the rows Written
@@ -599,11 +645,17 @@ export function buildTemplateStatement(gs: GameState, scope: LineView, asOfYear?
       return sum;
     };
     const exposureAt = (r?: ResultSet) => lineSum(r, x => x.writtenExposure);
-    const rateOf = (x: LineResultSet) => x.finalRatePer100 ?? x.ratePer100;
     // One line's rate is its own; a pool's (lines in one unit) is weighted by each line's exposure.
+    // Per $100, the engine's figure: % Change Over Prior is worked from it, so it does not move.
     const rateAt = (r?: ResultSet): Figure => {
-      const w = lineSum(r, x => rateOf(x) * x.writtenExposure), e = exposureAt(r);
+      const w = lineSum(r, x => (x.finalRatePer100 ?? x.ratePer100) * x.writtenExposure), e = exposureAt(r);
       return w === null || e === null ? null : ratio(w, e);
+    };
+    // The Current Rate row, in the lines' display unit (utils/rateDisplay): Property's
+    // per $100,000 of TIV, the engine's per-$100 rate x 1,000. Lines summed share a unit.
+    const shownRateAt = (r?: ResultSet): Figure => {
+      const v = rateAt(r);
+      return v === null ? null : displayRate(uwLines[0], v);
     };
     const lastRolled = rolled.at(-1);
     const pointRow = (f: (r?: ResultSet) => Figure): Figure[] => [f(lastRolled), ...window.map(r => f(r))];
@@ -631,7 +683,7 @@ export function buildTemplateStatement(gs: GameState, scope: LineView, asOfYear?
       newBusiness: flowRow(r => lineSum(r, x => x.newBusinessExposure)),
       renewal: flowRow(r => lineSum(r, x => x.renewalExposure)),
       retained: [renewedOver(rolled), ...window.map(r => renewedOver([r]))],
-      rate: pointRow(rateAt),
+      rate: pointRow(shownRateAt),
       rateChange: changeRow(rateAt),
     };
   };
@@ -760,6 +812,12 @@ export function buildTemplateStatement(gs: GameState, scope: LineView, asOfYear?
   figures['cy.ibnr'] = cy(c => c.ibnr);
   figures['cy.incurred'] = cy(c => c.incurred);
 
+  /** Property's Current Rate row in its own unit, where the statement shows Property's rate. */
+  const propertyRateRows = (rows: readonly TemplateRow[]): readonly TemplateRow[] => {
+    if (perLine) return poolLines.includes('Property') ? withPropertyRateUnit(rows, [lineKey('rate', 'Property')]) : rows;
+    const lines = scope === 'pool' ? poolLines : [scope];
+    return lines.length > 0 && lines.every(l => l === 'Property') ? withPropertyRateUnit(rows, ['rate']) : rows;
+  };
   return {
     scope,
     scopeName: scope === 'pool' ? 'Pool' : lineDisplayName(scope),
@@ -767,7 +825,7 @@ export function buildTemplateStatement(gs: GameState, scope: LineView, asOfYear?
     columns: ['Prior', ...window.map(r => `${r.calendarYear}`)],
     years: window.map(r => r.calendarYear),
     figures,
-    rows: perLine ? perLineUnderwritingRows(split ? ADMIN_SPLIT_ROWS : TEMPLATE_ROWS, poolLines) : split ? ADMIN_SPLIT_ROWS : TEMPLATE_ROWS,
+    rows: propertyRateRows(perLine ? perLineUnderwritingRows(split ? ADMIN_SPLIT_ROWS : TEMPLATE_ROWS, poolLines) : split ? ADMIN_SPLIT_ROWS : TEMPLATE_ROWS),
   };
 }
 
@@ -808,6 +866,7 @@ export function figureText(x: Figure, format: FigureFormat): string {
     case 'ratio': return neg(x.toFixed(2).replace(/^-(0\.00)$/, '$1'));
     case 'exposure': return neg(Math.abs(x) < 0.05 ? '0.0' : x.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
     case 'rate': return neg(x.toFixed(3).replace(/^-(0\.000)$/, '$1'));
+    case 'rateTiv': return neg(x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/^-(0\.00)$/, '$1'));
   }
 }
 

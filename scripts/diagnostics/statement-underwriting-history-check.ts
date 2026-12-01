@@ -42,6 +42,7 @@ import {
   type Figure, type TemplateStatement,
 } from '../../src/utils/annualStatementTemplate';
 import type { CoverageLine, GameState, ResultSet } from '../../src/types/simulation';
+import { RATE_DISPLAY_FACTOR } from '../../src/utils/rateDisplay';
 
 let passed = 0, failed = 0;
 function ok(cond: boolean, label: string, detail = '') {
@@ -99,11 +100,14 @@ function historyProblems(gs: GameState, ts: TemplateStatement): string[] {
         if (Math.abs(ren! - prior) > tol) out.push(`${at}: renewal ${ren} ≠ last year's written ${prior}`);
         if (Math.abs(ret! - 1) > 1e-4) out.push(`${at}: retained ${(ret! * 100).toFixed(3)}%, not 100%`);
         // 4. ITS RATES.
-        const wantRate = sum(r, ls, x => rateOf(x) * x.writtenExposure) / sum(r, ls, x => x.writtenExposure);
+        // The engine's rate per $100; shown in the lines' unit (wip/property-rate-per-100k):
+        // Property's per $100,000 of TIV, x 1,000. The % change is the engine's, unscaled.
+        const engineRate = sum(r, ls, x => rateOf(x) * x.writtenExposure) / sum(r, ls, x => x.writtenExposure);
+        const wantRate = engineRate * RATE_DISPLAY_FACTOR[ls[0]];
         if (Math.abs(rate! - wantRate) > 1e-9 * Math.max(1, wantRate)) out.push(`${at}: rate ${rate} ≠ the year's ${wantRate}`);
         const ch = cell('rateChange', c);
         const prevRate = sum(prev, ls, x => rateOf(x) * x.writtenExposure) / sum(prev, ls, x => x.writtenExposure);
-        if (ch !== undefined && (ch === null || Math.abs(ch - (wantRate / prevRate - 1)) > 1e-9)) out.push(`${at}: % change over prior ${ch} ≠ ${wantRate / prevRate - 1}`);
+        if (ch !== undefined && (ch === null || Math.abs(ch - (engineRate / prevRate - 1)) > 1e-9)) out.push(`${at}: % change over prior ${ch} ≠ ${engineRate / prevRate - 1}`);
       }
     });
   }
