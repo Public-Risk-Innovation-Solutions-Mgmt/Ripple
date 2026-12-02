@@ -3358,6 +3358,13 @@ export type MarketModel = 'standard' | 'residual';
 export const MARKET_MODELS: readonly MarketModel[] = ['standard', 'residual'];
 /** New rooms default to Standard; a room stored before the option reads Standard. */
 export const MARKET_MODEL_DEFAULT: MarketModel = 'standard';
+/**
+ * WHETHER THE HOST IS OFFERED THE MARKET MODEL (pr/hide-market-explanation): false — room setup shows no Market
+ * model selector and every room created there is Standard. The Residual market itself is kept whole: the engine
+ * path, the setting, its stored value and every room already created on it, which keeps playing it unchanged (and
+ * still says so on Game Setup, in the change history and on the Teams tab). Set true to offer it again.
+ */
+export const MARKET_MODEL_OFFERED = false;
 
 export const RESIDUAL_MARKET = {
   /**
@@ -3846,7 +3853,9 @@ export const PRICING_PARAMETER_SECTIONS: ReadonlyArray<ParameterSection> = [
           + 'up to 0.08 on two seeds (scenarios 20 and 16, Medium, events off; spiral-test chat).',
       }],
       ['Market model', {
-        value: `${MARKET_MODEL_DEFAULT === 'standard' ? 'Standard' : 'Residual market'} by default; the host may choose Residual market`,
+        value: MARKET_MODEL_OFFERED
+          ? `${MARKET_MODEL_DEFAULT === 'standard' ? 'Standard' : 'Residual market'} by default; the host may choose Residual market`
+          : 'Standard for every room created; Residual market not offered for now (MARKET_MODEL_OFFERED), rooms already on it keep it',
         unit: 'host option on room setup, with the market on; stamped on the room and on every year\'s market step',
         what: 'Standard plays exactly as before. A Residual market room turns the outside supply off, grows every book by '
           + 'an exposure trend, lowers the per-unit loss trend, keeps a hidden residual market (RM) of dropped, withdrawn '

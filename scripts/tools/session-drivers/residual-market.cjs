@@ -5,15 +5,15 @@
 //   node scripts/tools/session-drivers/residual-market.cjs
 //   SCREENSHOTS=1 ... also writes docs/screenshots/residual-market/*.png
 //
-// Room setup offers "Market model: Standard / Residual market" with the market
-// on (Standard by default, its note says so) and hides it with the market Off.
-// A Residual market room, Medium, WC and GL, three teams (one priced far above
-// the others), is created and played two years: the room says Residual market
+// Room setup offers no Market model at any level (pr/hide-market-explanation:
+// MARKET_MODEL_OFFERED is false). A Residual market room, Medium, WC and GL,
+// three teams (one priced far above the others), is created with the model set
+// directly through the API and played two years: the room says Residual market
 // on Game Setup and in the change history, the Teams tab says so above the
 // table and shows every team, and the teams' own pages run without errors. The
 // stored market steps carry the model and the residual market, and the far
-// dearer team loses members through the second exit. A Standard room says
-// Standard and its Teams tab has no model note. (The arithmetic is
+// dearer team loses members through the second exit. A room created on setup
+// is Standard, names no model, and its Teams tab has no model note. (The arithmetic is
 // scripts/diagnostics/residual-market-check.ts.)
 // ============================================================================
 const { BASE, REPO, launchBrowser, requireServer, lockAndConfirm } = require('./_shared.cjs');
@@ -107,30 +107,32 @@ async function storedYears(API, code, hostToken) {
   const errs = [];
   ctx.on('page', p => p.on('pageerror', e => errs.push(e.message)));
 
-  // ---- setup: the option -----------------------------------------------------------
+  // ---- setup: no Market model to choose (pr/hide-market-explanation; MARKET_MODEL_OFFERED is false) -------------
   const host = await ctx.newPage();
   await openCreate(host, API, 'Residual Market Driver');
-  const model = host.locator('[data-testid="market-model"]');
-  ok(await model.count() === 1 && await model.inputValue() === 'standard', 'room setup offers Market model with the market on, Standard by default');
-  const opts2 = await model.locator('option').allInnerTexts();
-  ok(opts2.join(' | ') === 'Standard | Residual market', 'its choices are Standard and Residual market', opts2.join(' | '));
-  ok(/as it has always played/.test(await host.textContent('[data-testid="market-model-note"]')), 'Standard\'s note says it plays as before');
-  await host.selectOption('[data-testid="market-level"]', 'off');
-  ok(await host.locator('[data-testid="market-model"]').count() === 0, 'with the market Off there is no model to choose');
-  await host.selectOption('[data-testid="market-level"]', 'medium');
-  await host.selectOption('[data-testid="market-model"]', 'residual');
-  const note = await host.textContent('[data-testid="market-model-note"]');
-  ok(/no members arrive from outside/.test(note) && /hidden residual/.test(note) && /7.5% above/.test(note), 'Residual market\'s note says what it does', note);
-  if (SHOTS) {
-    const sect = host.locator('div', { has: host.locator('[data-testid="market-model"]') }).last();
-    await shot(sect, '01-setup-market-model.png');
+  const shown = [];
+  for (const lv of ['off', 'low', 'medium', 'high']) {
+    await host.selectOption('[data-testid="market-level"]', lv);
+    shown.push(await host.locator('[data-testid="market-model"]').count());
   }
-  const code = await create(host);
+  ok(shown.every(n => n === 0) && !/Market model/.test(await host.textContent('body')),
+    'room setup offers no Market model at any level (Off, Low, Medium, High)', shown.join(','));
+
+  // ---- the Residual market room, created with the model set directly -------------------------------------
+  // The selector is not offered, so the room is created through the API with marketModel 'residual' (what the
+  // server still accepts), and the host's token is handed to the browser the way the setup screen keeps it
+  // (session/client/identity HELD_PREFIX) before the host opens the room.
+  const hostToken = Array.from({ length: 32 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join('');
+  const made = await (await fetch(`${API}/createRoom`, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ hostToken, seed: '7', yearCount: 3, startingYear: 2027, eventName: 'Residual Market Driver',
+      expectedTeams: TEAMS.length, lines: ['WC', 'GL'], developmentLevels: { WC: 'Low', GL: 'Low' }, shocks: [],
+      market: 'medium', marketModel: 'residual' }) })).json();
+  const code = made.code;
+  ok(made.room?.marketModel === 'residual', 'a room created with the model set directly is a Residual market room', JSON.stringify(made.room?.marketModel));
+  await host.evaluate(([c, t]) => localStorage.setItem('ripple.session.v1.held.' + c, JSON.stringify({ teams: [], hostToken: t })), [code, hostToken]);
+  await host.goto(`/host/${code}?api=${encodeURIComponent(API)}`);
+  await host.waitForSelector('[data-testid="room-code"]', { timeout: 30000 });
   console.log(`\n  Residual market room ${code}\n`);
-  // The host's token, as the page holds it (session/client/identity HELD_PREFIX), to read what the room stored.
-  const hostToken = await host.evaluate(c => {
-    try { return JSON.parse(localStorage.getItem('ripple.session.v1.held.' + c) || '{}').hostToken ?? null; } catch { return null; }
-  }, code);
 
   // ---- play two years ------------------------------------------------------------------
   const pages = {};
@@ -197,8 +199,9 @@ async function storedYears(API, code, hostToken) {
   await openCreate(host2, API, 'Standard Model Driver');
   await create(host2);
   await hostTab(host2, 'setup');
-  ok(/Market model:\s*Standard/.test(await host2.locator('[data-testid="market-model-note"]').first().textContent().catch(() => '') ?? ''),
-    'a Standard room\'s Game Setup says Standard');
+  const hist2 = (await host2.locator('[data-testid="edit-history-note"]').first().textContent().catch(() => '') ?? '').trim();
+  ok(await host2.locator('[data-testid="market-model-note"]').count() === 0 && hist2 === 'Market competition: Medium (set when the room was created).',
+    'a room created on setup is Standard, and its Game Setup and change history name no model', hist2);
   await hostTab(host2, 'teams');
   ok(await host2.locator('[data-testid="teams-market-model"]').count() === 0, 'and its Teams tab has no model note');
 
