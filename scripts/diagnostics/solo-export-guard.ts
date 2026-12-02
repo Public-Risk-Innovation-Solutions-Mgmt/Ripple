@@ -1478,7 +1478,15 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 //     per $100 (+3.2%)", "Property $408.54 per $100,000 of TIV (+6.9%)"). That
 //     is why the one-line WC and GL games move: their Pool sheet's survey row.
 // No border, no other label and no other figure moves; no row added or removed.
-const BASELINE = path.join(__dirname, '../../baselines/SOLO_EXPORT_GUARD_v159.json');
+// v161: THE SAVE KEY v66 -> v67 (pr/residual-market; numbered past every export
+// and render baseline on any branch — v159 / v160 are aws's). The control: aws
+// fc2e23f reproduces v159 here 48 of 48. Text-diffed (GUARD_TEXT_DIR both sides):
+// the 24 Results workbooks move and nothing else — 48 lines, each file's Version
+// row ("riskpool_gamestate_v66" -> "riskpool_gamestate_v67") in its shown and its
+// raw text; with the key normalised all 48 are identical to the control. The
+// statement workbooks are byte-identical. The market model is a hosted room
+// option: no single-player or Test player figure moves.
+const BASELINE = path.join(__dirname, '../../baselines/SOLO_EXPORT_GUARD_v161.json');
 
 const sha = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
 

@@ -76,7 +76,7 @@ import { buildStandings } from './standings';
 import type { CoverageLine } from '../types/simulation';
 import { applyGameEdit, GameEditError, startingEdits, startingLevelsByYear } from '../utils/gameEdits';
 import {
-  MARKET_NEW_SCALE_CURRENT, marketLevelOf, marketScaleOf, marketVersionOf, marketYearForAdvance, requestedMarketLevel, requestedMarketVersion, teamMarketByYear,
+  MARKET_NEW_SCALE_CURRENT, marketLevelOf, marketScaleOf, marketVersionOf, marketYearForAdvance, requestedMarketLevel, requestedMarketModel, requestedMarketVersion, storedMarketModelOf, teamMarketByYear,
   validMarketLockInput,
 } from './market';
 
@@ -416,6 +416,8 @@ interface RoomRecord {
   marketVersion?: 'new';
   /** The New version's level table: only 2 is stored; absent (a room created before the rescale) reads 1. */
   marketScale?: 2;
+  /** Market model (pr/residual-market): only 'residual' is stored; absent (Standard, or a room from before the option) reads 'standard'. */
+  marketModel?: 'residual';
   /** The decision reset (RoomView.decisionReset): stamped at creation; absent on a room from before it. */
   decisionReset?: true;
   /** Every year's market step, stored once by advance (StoredMarketYear). */
@@ -617,6 +619,7 @@ function roomView(room: RoomRecord, role: CallerRole = 'anonymous', ownTeam?: st
     market: marketLevelOf(room.market),
     ...(marketVersionOf(room.marketVersion) === 'new' ? { marketVersion: 'new' as const } : {}),
     ...(marketScaleOf(room.marketScale) === 2 ? { marketScale: 2 as const } : {}),
+    ...(storedMarketModelOf(room.marketModel) === 'residual' ? { marketModel: 'residual' as const } : {}),
     ...(room.decisionReset ? { decisionReset: true as const } : {}),
     ...(role === 'host' && room.marketByYear ? { marketByYear: JSON.parse(JSON.stringify(room.marketByYear)) } : {}),
     hidden: room.hidden ?? false,
@@ -886,6 +889,10 @@ export class LocalSessionTransport implements SessionTransport {
       // Market version: absent reads 'current'; only 'new' is stored (an older room, without it, reads 'current').
       const marketVersion = requestedMarketVersion(req.marketVersion);
       if (marketVersion === null) throw new SessionError('INVALID_REQUEST', 'marketVersion: every new room plays the New market; omit it or send "new".');
+      // Market model (pr/residual-market): absent reads 'standard'; only 'residual' is stored, and only with the market on.
+      const marketModel = requestedMarketModel(req.marketModel);
+      if (marketModel === null) throw new SessionError('INVALID_REQUEST', 'marketModel must be standard or residual.');
+      if (marketModel === 'residual' && market === 'off') throw new SessionError('INVALID_REQUEST', 'marketModel: the Residual market needs market competition on.');
 
       const store = storage();
 
@@ -927,6 +934,8 @@ export class LocalSessionTransport implements SessionTransport {
         ...(marketVersion === 'new' ? { marketVersion } : {}),
         // The New version's level table it was created on (pr/market-level-rescale); a room from before has none.
         ...(marketVersion === 'new' && MARKET_NEW_SCALE_CURRENT === 2 ? { marketScale: 2 as const } : {}),
+        // The market model it was created on (pr/residual-market): only Residual market is stored.
+        ...(marketModel === 'residual' ? { marketModel } : {}),
         // Every room from the decision reset on (RoomView.decisionReset).
         decisionReset: true,
         currentYear: 1,
@@ -1645,6 +1654,7 @@ export class LocalSessionTransport implements SessionTransport {
         const stored = marketYearForAdvance({
           code: room.code, seed: room.seed, level, version: marketVersionOf(room.marketVersion),
           scale: marketScaleOf(room.marketScale),
+          model: storedMarketModelOf(room.marketModel),
           lines: room.lines ?? LINE_ORDER, year: room.currentYear,
           roster: room.teams.filter(t => t.joined).map(t => ({
             name: t.name, teamNumber: t.teamNumber ?? 0,

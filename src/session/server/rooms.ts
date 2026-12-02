@@ -151,7 +151,7 @@ import { mayStoreShares, roomSharesFor, shownShares } from '../marketShares';
 import type { CoverageLine } from '../../types/simulation';
 import { applyGameEdit, GameEditError, startingEdits, startingLevelsByYear } from '../../utils/gameEdits';
 import {
-  MARKET_NEW_SCALE_CURRENT, marketLevelOf, marketScaleOf, marketVersionOf, marketYearForAdvance, requestedMarketLevel, requestedMarketVersion, validMarketLockInput,
+  MARKET_NEW_SCALE_CURRENT, marketLevelOf, marketScaleOf, marketVersionOf, marketYearForAdvance, requestedMarketLevel, requestedMarketModel, requestedMarketVersion, storedMarketModelOf, validMarketLockInput,
 } from '../market';
 import {
   CREATE_SK, LOBBY_PK, LOBBY_SK, PIN_SK, RESULT_PREFIX, ROOM_HEADER_SK,
@@ -603,6 +603,10 @@ export class DynamoSessionTransport implements SessionTransport {
       // Market version: absent reads 'current'; only 'new' is stored (an older room, without it, reads 'current').
       const marketVersion = requestedMarketVersion(req.marketVersion);
       if (marketVersion === null) throw new SessionError('INVALID_REQUEST', 'marketVersion: every new room plays the New market; omit it or send "new".');
+      // Market model (pr/residual-market): absent reads 'standard'; only 'residual' is stored, and only with the market on.
+      const marketModel = requestedMarketModel(req.marketModel);
+      if (marketModel === null) throw new SessionError('INVALID_REQUEST', 'marketModel must be standard or residual.');
+      if (marketModel === 'residual' && market === 'off') throw new SessionError('INVALID_REQUEST', 'marketModel: the Residual market needs market competition on.');
       if (!Array.isArray(req.shocks)) throw new SessionError('INVALID_REQUEST', 'shocks must be a list.');
       const shocks = req.shocks.map(s => ({
         shockId: requireString(s?.shockId, 'shockId'),
@@ -663,6 +667,8 @@ export class DynamoSessionTransport implements SessionTransport {
           ...(marketVersion === 'new' ? { marketVersion } : {}),
           // The New version's level table it was created on (pr/market-level-rescale); a room from before has none.
           ...(marketVersion === 'new' && MARKET_NEW_SCALE_CURRENT === 2 ? { marketScale: 2 as const } : {}),
+          // The market model it was created on (pr/residual-market): only Residual market is stored.
+          ...(marketModel === 'residual' ? { marketModel } : {}),
           // Every room from the decision reset on (RoomView.decisionReset).
           decisionReset: true,
           currentYear: 1,
@@ -2067,6 +2073,7 @@ export class DynamoSessionTransport implements SessionTransport {
     const stored = marketYearForAdvance({
       code: header.code, seed: header.seed, level, version: marketVersionOf(header.marketVersion),
       scale: marketScaleOf(header.marketScale),
+      model: storedMarketModelOf(header.marketModel),
       lines: header.lines ?? LINE_ORDER, year: y,
       roster: wanted.map(w => ({
         name: w.e.name, teamNumber: byTeam.get(w.teamId) ?? w.e.teamNumber ?? 0,

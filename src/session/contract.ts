@@ -75,9 +75,9 @@
 
 import type { CoverageLine } from '../types/simulation';
 import type { GameEdit, YearSettings } from '../utils/gameEdits';
-import type { MarketLevel, MarketVersion } from '../data/pricingParameters';
+import type { MarketLevel, MarketModel, MarketVersion } from '../data/pricingParameters';
 import type { MarketTeamLineResult } from '../utils/market/marketStep';
-export type { MarketLevel, MarketVersion, MarketTeamLineResult };
+export type { MarketLevel, MarketModel, MarketVersion, MarketTeamLineResult };
 export type { GameEdit, YearSettings } from '../utils/gameEdits';
 
 // ---------------------------------------------------------------- json
@@ -1086,6 +1086,17 @@ export interface RoomView {
    */
   marketScale?: 2;
   /**
+   * THE MARKET MODEL (pr/residual-market): the host's Standard / Residual
+   * market, set at creation, only with the market on. ONLY 'residual' IS EVER
+   * STORED OR SENT: absent — every Standard room, and every room stored before
+   * the option existed — reads 'standard' and plays exactly as before. A
+   * Residual market room turns the outside supply off, grows every book by an
+   * exposure trend, trends losses per unit at its own rate, keeps a hidden
+   * residual market and adds a second exit for a team priced well above the
+   * room (pricingParameters.ts RESIDUAL_MARKET). Every caller sees it.
+   */
+  marketModel?: 'residual';
+  /**
    * THE DECISION RESET: true on every room created from the reset on — each
    * round opens on the reset values, and a team that does not lock a year plays
    * them (session/client/decisions.ts decisionsForYear; StoredMarketTeamInput
@@ -1274,6 +1285,25 @@ export interface StoredMarketYear {
   result: Record<string, Partial<Record<CoverageLine, MarketTeamLineResult>>>;
   /** Non-renewed members nobody took, per line — refilled as outside supply next year. */
   untakenDropped: Partial<Record<CoverageLine, number>>;
+  /** The market model the step ran on (pr/residual-market): 'residual' in a Residual market room; absent reads 'standard'. */
+  model?: 'residual';
+  /** A Residual market room's residual market, per line: its year (in, out, end), carried into next year's step. */
+  rm?: Partial<Record<CoverageLine, ResidualMarketYear>>;
+}
+
+/**
+ * ONE YEAR OF A LINE'S RESIDUAL MARKET (pr/residual-market), exposure in base-year $M. `start` is last year's
+ * `end` grown by the exposure trend; in come last year's withdrawn members (`inWithdrawn`), this year's
+ * second-exit leavers (`inSecondExit`) and non-renewed members (`inDropped`); out go the members teams took
+ * (`drawn`). end = start + inWithdrawn + inSecondExit − drawn + inDropped.
+ */
+export interface ResidualMarketYear {
+  start: number;
+  inWithdrawn: number;
+  inSecondExit: number;
+  drawn: number;
+  inDropped: number;
+  end: number;
 }
 
 // ---------------------------------------------------------------- requests
@@ -1336,6 +1366,11 @@ export interface CreateRoomRequest {
    * refused (INVALID_REQUEST). The setup form sends 'new' only when the host chose it.
    */
   marketVersion?: MarketVersion;
+  /**
+   * Market model (RoomView.marketModel). Omitted reads 'standard'; anything other than 'standard' or 'residual' is
+   * refused, and so is 'residual' with the market Off (INVALID_REQUEST). The setup form sends the host's choice.
+   */
+  marketModel?: MarketModel;
   /**
    * ⚠ THE HOST'S TOKEN, MINTED BY THE CLIENT, AND IT DOUBLES AS THE
    * IDEMPOTENCY KEY. A retried createRoom used to make a SECOND room and the

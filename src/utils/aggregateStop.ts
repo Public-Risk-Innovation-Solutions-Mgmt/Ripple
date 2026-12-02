@@ -29,6 +29,7 @@
 // is (ex ante; the pre-game years are priced as year 1's).
 // ============================================================================
 
+import { modelKey } from './marketModel';
 import {
   AGGREGATE_STOP_OPTIONS, AGGREGATE_STOP_SAMPLES, AGGREGATE_STOP_SD_LOAD, R_MODEL, SHOCK_A_YEARS,
   SHOCK_T_CLAIM_RANGE, type AggregateStopOption,
@@ -194,7 +195,7 @@ export function stopQuotes(
   // pays for recoveries it can actually have.
   shocks = true,
 ): StopQuote[] {
-  const key = `${line}|${yearNumber}|${exposure}|${bookRisk}|${shocks}|${SHOCK_EVENTS.reduce((a, e) => a + e.probability, 0)}`;
+  const key = `${modelKey()}${line}|${yearNumber}|${exposure}|${bookRisk}|${shocks}|${SHOCK_EVENTS.reduce((a, e) => a + e.probability, 0)}`;
   const hit = quoteCache.get(key);
   if (hit) return hit;
   const expectedLoss = expectedLossBreakdown(line, exposure, yearNumber, undefined, bookRisk, shocks).total;

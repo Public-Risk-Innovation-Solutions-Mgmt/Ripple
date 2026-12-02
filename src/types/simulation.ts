@@ -683,6 +683,15 @@ export interface GameSetupSettings {
    */
   marketVersion?: 'new';
   /**
+   * THE ROOM'S MARKET MODEL (pr/residual-market): 'residual' in a hosted room
+   * the host set to Residual market, with the market on; absent everywhere else
+   * (Standard rooms, rooms from before the option, single player, Test player).
+   * With it the game's books grow by the exposure trend, its losses trend at
+   * the Residual market's per-unit trend, in play and in the pre-game
+   * (RESIDUAL_MARKET; utils/marketModel).
+   */
+  marketModel?: 'residual';
+  /**
    * THE SHOCK SWITCH, PINNED AS IT STOOD AT SETUP (wip/mid-game-edits): read by
    * gameShocksOn in place of "is the schedule non-empty", so adding a shock to a
    * game set up without any — or removing the last — cannot flip pricing for

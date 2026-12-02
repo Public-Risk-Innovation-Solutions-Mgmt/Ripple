@@ -25,6 +25,7 @@
 // of whatever h is asked — no lognormal, no scale, no approximation.
 // ============================================================================
 
+import { modelKey } from './marketModel';
 import { REINSURANCE_TOWER, type TowerLine } from '../data/reinsuranceTower';
 import {
   POOL_LIMIT_PER_OCCURRENCE, POOL_LOSS_COST_LAYERS, R_MODEL, ROUTINE_FOLD_NET_OF_UPLIFT, ROUTINE_LARGE_LOSSES, SHOCK_A_YEARS,
@@ -260,7 +261,7 @@ export function routineFoldPer100(line: CoverageLine, yearNumber: number): numbe
   // already carries the $1M – $5M layer, and what lies above $5M arrives only
   // with the shocks. Property, still on its derived cost, keeps the fold.
   if (ROUTINE_LARGE_LOSSES.enabled || POOL_LOSS_COST_LAYERS[line]) return 0;
-  const key = `${line}|${yearNumber}|${SHOCK_EVENTS.reduce((a, e) => a + e.probability, 0)}|${UP_FRONT_TREND.enabled}|${ROUTINE_FOLD_NET_OF_UPLIFT.enabled}`;
+  const key = `${modelKey()}${line}|${yearNumber}|${SHOCK_EVENTS.reduce((a, e) => a + e.probability, 0)}|${UP_FRONT_TREND.enabled}|${ROUTINE_FOLD_NET_OF_UPLIFT.enabled}`;
   const hit = foldMemo.get(key);
   if (hit !== undefined) return hit;
   const basis = routineLargeBasis(line);

@@ -454,6 +454,11 @@ export default function HostRoomScreen({ code }: Props) {
                     {room!.marketVersion === 'new' && room!.marketScale !== 2 && (
                       <span data-testid="market-scale-note"> This room plays the market levels it was created with, from before the levels were rescaled.</span>
                     )}
+                    {/* pr/residual-market: the room's market model, set when it was created. */}
+                    <span data-testid="market-model-note">{' '}Market model: <span className="font-medium text-slate-700">{room!.marketModel === 'residual' ? 'Residual market' : 'Standard'}</span>.
+                      {room!.marketModel === 'residual'
+                        ? ' No members arrive from outside; every book grows from its own members, and dropped members and those leaving a team priced well above the room\'s average go to a hidden residual market.'
+                        : ''}</span>
                     {/* pr/market-new-only: New is the only market for new rooms; an older Current room says so. */}
                     {room!.marketVersion !== 'new' && (
                       <span data-testid="market-current-note"> This room plays the older Current market, as it was created.</span>
@@ -485,7 +490,7 @@ export default function HostRoomScreen({ code }: Props) {
               settings={{ developmentLevels: room.developmentLevels ?? {}, developmentLevelsByYear: room.developmentLevelsByYear, shocks: room.shocks }}
               lockedTeams={teams.filter(t => t.locked).map(teamLabel)}
               history={room.editHistory ?? []}
-              historyNote={`Market competition: ${(room.market ?? 'off')[0].toUpperCase() + (room.market ?? 'off').slice(1)}${room.marketVersion === 'new' || (room.market ?? 'off') === 'off' ? '' : ' · the older Current market'} (set when the room was created).`}
+              historyNote={`Market competition: ${(room.market ?? 'off')[0].toUpperCase() + (room.market ?? 'off').slice(1)}${room.marketVersion === 'new' || (room.market ?? 'off') === 'off' ? '' : ' · the older Current market'}${(room.market ?? 'off') === 'off' ? '' : ` · Market model: ${room.marketModel === 'residual' ? 'Residual market' : 'Standard'}`} (set when the room was created).`}
               onApply={async (years: Record<string, YearSettings>) => {
                 try {
                   await sessionTransport().editGame({ code, token: hostToken, years });
