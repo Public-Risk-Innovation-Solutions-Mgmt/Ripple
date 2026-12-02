@@ -12,8 +12,8 @@
 // ============================================================================
 
 import {
-  MARKET_DEFAULT_LEVEL, MARKET_NEW_SCALE_CURRENT, MARKET_VERSION_DEFAULT, NEW_MEMBERS_SLIDER, NON_RENEWAL_SLIDER, type MarketLevel,
-  type MarketNewScale, type MarketVersion,
+  MARKET_DEFAULT_LEVEL, MARKET_MODEL_DEFAULT, MARKET_NEW_SCALE_CURRENT, MARKET_VERSION_DEFAULT, NEW_MEMBERS_SLIDER, NON_RENEWAL_SLIDER, type MarketLevel,
+  type MarketModel, type MarketNewScale, type MarketVersion,
 } from '../data/pricingParameters';
 import type { CoverageLine, MarketLineInput } from '../types/simulation';
 import { runMarketStep, type MarketTeamInput, type MarketTeamLineResult } from '../utils/market/marketStep';
@@ -46,6 +46,16 @@ export const marketScaleOf = (v: unknown): MarketNewScale => (v === 2 ? 2 : 1);
  */
 export const requestedMarketVersion = (v: unknown): MarketVersion | null =>
   v === undefined ? MARKET_VERSION_DEFAULT : v === 'new' ? 'new' : null;
+
+/** A stored room's market model (pr/residual-market): only 'residual' is ever stored; anything else — every Standard room and every room from before the option — reads 'standard'. */
+export const storedMarketModelOf = (v: unknown): MarketModel => (v === 'residual' ? 'residual' : 'standard');
+
+/**
+ * A create request's market model: absent reads MARKET_MODEL_DEFAULT ('standard'); 'standard' and 'residual' are
+ * themselves, anything else is refused (null). 'residual' with the market Off is refused by the caller.
+ */
+export const requestedMarketModel = (v: unknown): MarketModel | null =>
+  v === undefined ? MARKET_MODEL_DEFAULT : v === 'standard' || v === 'residual' ? v : null;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const finitePositive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
@@ -104,6 +114,8 @@ export function marketYearForAdvance(a: {
   version?: MarketVersion;
   /** The New version's level table: 2 for a room created from pr/market-level-rescale on; absent plays 1. */
   scale?: MarketNewScale;
+  /** The room's market model (pr/residual-market); 'standard' (or absent) plays the market as it was before the option. */
+  model?: MarketModel;
   lines: readonly CoverageLine[];
   year: number;
   roster: readonly MarketRosterEntry[];
@@ -135,10 +147,31 @@ export function marketYearForAdvance(a: {
     });
     nameOfKey[keyOf(t.teamNumber)] = t.name;
   }
+  // A RESIDUAL MARKET ROOM (pr/residual-market): last year's residual market carries in, with the members
+  // withdrawn last year — each team's book short of where last year's step left it after its non-renewal (the
+  // engine's Member Withdrawal, which the step never sees). A stale team's book is that figure itself: nothing short.
+  const residual = a.model === 'residual';
+  const withdrawnLastYear: Partial<Record<CoverageLine, number>> = {};
+  if (residual) {
+    for (const [name, inp] of Object.entries(inputs)) {
+      for (const line of a.lines) {
+        const prev = a.previous?.result[name]?.[line];
+        const now = inp.byLine[line];
+        if (!prev || !now) continue;
+        const short = prev.bookAfter * (1 - prev.engineNonRenewal) - now.book;
+        if (short > 1e-9 * Math.max(1, now.book)) withdrawnLastYear[line] = (withdrawnLastYear[line] ?? 0) + short;
+      }
+    }
+  }
   const step = runMarketStep({
     level: a.level, ...(a.version === 'new' ? { version: 'new' as const } : {}),
     ...(a.version === 'new' && a.scale === 2 ? { scale: 2 as const } : {}), seed: `${a.code}|${a.seed}`, year: a.year, lines: a.lines, teams,
     untakenDroppedLastYear: a.previous?.untakenDropped ?? {},
+    ...(residual ? {
+      model: 'residual' as const,
+      rmLastYear: Object.fromEntries(a.lines.map(l => [l, a.previous?.rm?.[l]?.end ?? 0])),
+      withdrawnLastYear,
+    } : {}),
   });
   const result: Record<string, Partial<Record<CoverageLine, MarketTeamLineResult>>> = {};
   for (const [key, r] of Object.entries(step.teams)) result[nameOfKey[key]] = r;
@@ -146,6 +179,7 @@ export function marketYearForAdvance(a: {
     year: a.year, level: a.level, ...(a.version === 'new' ? { version: 'new' as const } : {}),
     ...(a.version === 'new' && a.scale === 2 ? { scale: 2 as const } : {}),
     inputs, missing, result, untakenDropped: step.untakenDropped,
+    ...(residual ? { model: 'residual' as const, rm: step.rm ?? {} } : {}),
   };
 }
 

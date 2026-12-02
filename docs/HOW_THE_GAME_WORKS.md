@@ -93,6 +93,7 @@ add, reset, disable or delete other admins.
 | Adverse development by year | Simple | Simple: the level above, every year. Advanced: a table, a row per year and a column per line, set as in Edit game (a level applies from that year onward); it starts from the simple choices, and going back to Simple warns that the per-year choices are lost |
 | Shock schedule | empty | add events by year, or Randomise (2–4 events, never year 1) |
 | Market competition | Medium | Off, Low, Medium, High (section 5). A room created before the setting reads Off |
+| Market model | Standard | Standard or Residual market, with the market on (section 5). Shown on Game Setup and in the change history. A room created before the option reads Standard |
 
 The host gets a resume code for reopening the room elsewhere, and can hide the event from the lobby.
 
@@ -380,6 +381,43 @@ plus the admin:
 Why: measured in hosted rooms, today's market pays for overpricing at every setting (the 15% leaver cap saturates
 and the 50% fade erases the selection). With the New values a team's surplus peaks near the indicated rate. Every
 value, its reason and the measurements are in `pricingParameters.ts` ("MARKET VERSION") and `docs/PARAMETERS.md`.
+
+### The market model: Standard or Residual market (host option)
+
+On room setup, with the market on, the host picks the **market model**: **Standard** (the default) or **Residual
+market**. Standard plays exactly as above. The model is stored with the room and with every year's market step, so
+replays and rejoins read what was played; a room created before the option reads Standard. Single player and Test
+player have no market and are unchanged. Game Setup and the change history name the model, and a Residual market
+room's Teams tab says so above the table.
+
+A **Residual market** room, at every level:
+
+- **No outside supply.** No 2% of the room a year arrives, and dropped members are not refilled.
+- **Books grow from their own members.** Every team's book grows each year by an exposure trend — WC 3%, GL 3%,
+  Property 4% — at the start of each played year, by the market or by the sliders alike, with no new-business penalty.
+  The room's pre-game history grows the same way and still ends on today's 2026 book.
+- **A lower loss trend per unit:** WC 2.9%, GL 6.85%, Property 2.9% a year (in place of 4% / 8% / 5%), at the draw, in
+  pricing and in the shocks' cost, in play and in the pre-game. It is calibrated so the room's total losses grow at
+  today's pace with the books growing (realistic 15-team room: net incurred +10.5% a year against +10.4%); the opening
+  surplus is about $1M lower.
+- **The residual market (RM)**, one per line, hidden: it holds non-renewed members, members withdrawn by a Member
+  Withdrawal, and members leaving through the second exit, all at 1.10 risk. After rival leavers, each team's remaining
+  New Members appetite is filled from it (cheaper teams first, as the outside supply was shared), at 1.10. It has no
+  results of its own and is not in market share.
+- **Two-part leaving.** Price leavers move to cheaper teams with appetite as before, and those no cheaper team has room
+  for stay. A team priced more than 7.5% above the room's average rate also loses 40 × (gap above average − 7.5%)² of
+  its book a year to the RM (at most 25%), drawn at the leaver quality, so its book worsens. Nothing goes to the RM
+  for a team only slightly above average.
+
+Why: in Standard a team priced far above the room keeps its book — its leavers can only go to a cheaper team with
+room — so gross overpricing pays: on the six-team rate curve (Staff Retreat, Test Seed, scenarios 20, 16 and 1, events
+off) +25% is the best price on every seed. In a Residual market room +20% and +25% end below pricing at 0% on every
+seed at Medium and High, and the best price stays +10% (Medium) / +5–10% (High). In the realistic 15-team room the room
+grows 3.3% a year (Standard 1.9%); the 85% team loses 7–9% of its book a year to the second exit and falls to about
+12th–15th of 15, the 80% team loses 0.1–0.3% a year and keeps its rank, the 75% team none, and first place is
+unchanged. The second exit was tried at 5%, 7.5%, 10% and 15% above average; 7.5% at strength 40 is the only setting
+that spares the 80% team, penalises the 85% team clearly but less severely than 5%, and keeps +20–25% below 0%. Every
+value, its reason and the measurements are in `pricingParameters.ts` ("THE MARKET MODEL") and `docs/PARAMETERS.md`.
 
 ## 6. Pricing and results in brief
 

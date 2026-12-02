@@ -238,6 +238,8 @@ interface StoreHooks {
   unversion(code: string): Promise<void>;
   /** MARKET LEVEL RESCALE: take the room's level-table stamp off the stored record — a New room from before the rescale. */
   unscale(code: string): Promise<void>;
+  /** THE MARKET MODEL (pr/residual-market): take the room's marketModel off the stored record — a room from before the option. */
+  unmodel(code: string): Promise<void>;
   /** THE DECISION RESET: take the room's decisionReset stamp off the stored record — a room from before the reset. */
   unreset(code: string): Promise<void>;
   /**
@@ -251,7 +253,7 @@ let store: StoreHooks;
 
 /** The localStorage room record — the localStorage pass and the stub server's store alike. */
 const localStore: StoreHooks = (() => {
-  type Rec = { nextTeamNumber?: number; market?: string; marketVersion?: string; marketScale?: number; decisionReset?: boolean; teamPoolNames?: boolean; teams: Array<{ name: string; teamNumber?: number }> };
+  type Rec = { nextTeamNumber?: number; market?: string; marketVersion?: string; marketScale?: number; marketModel?: string; decisionReset?: boolean; teamPoolNames?: boolean; teams: Array<{ name: string; teamNumber?: number }> };
   const get = (code: string): Rec => JSON.parse(globalThis.localStorage.getItem(ROOM_KEY_PREFIX + code)!) as Rec;
   const put = (code: string, r: Rec) => globalThis.localStorage.setItem(ROOM_KEY_PREFIX + code, JSON.stringify(r));
   return {
@@ -261,6 +263,7 @@ const localStore: StoreHooks = (() => {
     async unmarket(code) { const r = get(code); delete r.market; put(code, r); },
     async unversion(code) { const r = get(code); delete r.marketVersion; put(code, r); },
     async unscale(code) { const r = get(code); delete r.marketScale; put(code, r); },
+    async unmodel(code) { const r = get(code); delete r.marketModel; put(code, r); },
     async unreset(code) { const r = get(code); delete r.decisionReset; put(code, r); },
     async legacyRoom(code, from, to) {
       const r = get(code); delete r.teamPoolNames;
@@ -2250,6 +2253,89 @@ async function main(): Promise<void> {
     eq(py1 !== undefined && py1.version === 'new' && py1.scale === undefined, true, 'and its market step runs New with no scale stored (scale 1)');
   }
 
+  // ---- THE MARKET MODEL ------------------------------------------------
+  //
+  // pr/residual-market: Standard (default) or Residual market, with the market on. A Residual market room is
+  // stored as such, read by every caller, carried on every stored market year with its residual market, built
+  // into every team's game, and replayed byte-identical on a second device; an unknown model, and a Residual
+  // market with the market Off, are refused; an older room — the model taken off its record — reads Standard
+  // and stores no model. Its arithmetic is residual-market-check's job.
+  {
+    const t = transport();
+    const json = (x: unknown) => JSON.stringify(x);
+    const req = (over: Record<string, unknown>) => ({ hostToken: newSessionToken(), seed: '7', yearCount: 2, startingYear: 2027,
+      eventName: 'Model', expectedTeams: 2, lines: WC, shocks: [], market: 'medium' as const, ...over });
+    await rejects(t.createRoom(req({ marketModel: 'remnant' as never })), 'INVALID_REQUEST', 'an unknown market model is refused');
+    await rejects(t.createRoom(req({ market: 'off', marketModel: 'residual' })), 'INVALID_REQUEST',
+      'a Residual market with the market Off is refused');
+    const plainM = await t.createRoom(req({}));
+    eq(plainM.room.marketModel, undefined, 'a room created without a model is Standard (nothing stored)');
+    const stdM = await t.createRoom(req({ marketModel: 'standard' }));
+    eq(stdM.room.marketModel, undefined, 'and so is one created Standard');
+    const host = newSessionToken();
+    const made = await t.createRoom({ ...req({ marketModel: 'residual', yearCount: 3, expectedTeams: 3 }), hostToken: host });
+    const code = made.code;
+    eq(made.room.marketModel, 'residual', 'a Residual market room carries its model');
+    const again = await t.createRoom({ ...req({ marketModel: 'residual', yearCount: 3, expectedTeams: 3 }), hostToken: host });
+    eq(again.reused === true && again.code === code && again.room.marketModel === 'residual', true, 'a retried create returns the same room, still Residual market');
+    const joined = [];
+    for (const n of ['Alpha', 'Bravo', 'Charlie']) joined.push(await t.join({ code, teamName: n, role: 'player' }));
+    eq((await t.read({ code, token: joined[0].teamToken })).room.marketModel, 'residual', 'every team reads the model');
+    eq((await t.read({ code, token: '' })).room.marketModel, 'residual', 'and so does an anonymous caller');
+    const game0 = buildTeamGame((await t.read({ code, token: host })).room, WC).gameState;
+    eq(game0.setup.marketModel, 'residual', "each team's game is built on the room's model");
+    const d1 = decisionsForYear(1, undefined, true);
+    const base = marketLockInputFor(game0, d1, 1)!;
+    const f = [1.00, 1.04, 1.30];
+    for (const y of [1, 2]) {
+      for (let i = 0; i < 3; i++) {
+        await t.submit({ code, token: joined[i].teamToken, yearNumber: y, decisions: decisionsToJson(decisionsForYear(y, undefined, true)),
+          market: { byLine: { WC: { ...base.byLine.WC!, rate: base.byLine.WC!.rate * f[i], newMembers: 0.10, nonRenewal: i === 0 ? 0.05 : 0 } } } });
+      }
+      await step(t, code, host);
+    }
+    const years = (await t.read({ code, token: host })).room.marketByYear!;
+    eq(years['1']?.model === 'residual' && years['2']?.model === 'residual' && !!years['1']?.rm?.WC && !!years['2']?.rm?.WC, true,
+      "every year's stored market step carries the model it ran on and its residual market");
+    ok((years['1']?.result.Charlie?.WC?.secondExitShare ?? 0) > 0, 'the far dearer team loses members through the second exit');
+    ok((years['2']?.rm?.WC?.start ?? 0) > 0, "and last year's residual market carries into the next year's step");
+    const y1M = json(years['1']);
+    for (let i = 0; i < 3; i++) await t.read({ code, token: joined[i].teamToken });
+    eq(json((await t.read({ code, token: host })).room.marketByYear?.['1']), y1M, "year 1's step is stored once and kept");
+
+    // REPLAY: the dearest team's two years on a second device are byte-identical, and differ when built Standard.
+    const C = joined[2];
+    const playM = async (token: string, given?: RoomView, standard = false) => {
+      const me = await t.read({ code, token });
+      const room = given ?? me.room;
+      const g = buildTeamGame(standard ? { ...room, marketModel: undefined } : room, WC).gameState;
+      return replayTeamYears(g, 3, me.you?.decisionsByYear, marketByYearForEngine(me.you?.marketByYear)).produced.map(p => json(p.result));
+    };
+    const firstM = await playM(C.teamToken);
+    const rejoinM = await t.join({ code, teamName: 'Charlie', role: 'player', token: C.teamToken });
+    eq(rejoinM.room.marketModel, 'residual', 'a rejoin reads the model');
+    const secondM = await playM(C.teamToken, rejoinM.room);
+    eq(firstM.length === 2 && json(firstM) === json(secondM), true, 'a second device replays the Residual market years byte-identical');
+    const standardM = await playM(C.teamToken, undefined, true);
+    eq(firstM[0] !== standardM[0] && firstM[1] !== standardM[1], true, 'and the model changes what every year plays (the books grow, losses trend at its own rate)');
+
+    // AN OLDER ROOM: the model taken off the stored record reads Standard, and its market step stores no model.
+    const oldHostM = newSessionToken();
+    const oldM = await t.createRoom({ ...req({ marketModel: 'residual' }), hostToken: oldHostM });
+    await store.unmodel(oldM.code);
+    eq((await t.read({ code: oldM.code, token: oldHostM })).room.marketModel, undefined, 'an older room, with no model stored, reads Standard');
+    const ojM = [await t.join({ code: oldM.code, teamName: 'Elder', role: 'player' }), await t.join({ code: oldM.code, teamName: 'Oak', role: 'player' })];
+    const ogM = buildTeamGame((await t.read({ code: oldM.code, token: oldHostM })).room, WC).gameState;
+    eq(ogM.setup.marketModel, undefined, "and its teams' games are built Standard");
+    for (let i = 0; i < 2; i++) {
+      await t.submit({ code: oldM.code, token: ojM[i].teamToken, yearNumber: 1, decisions: decisionsToJson(d1),
+        market: { byLine: { WC: { ...base.byLine.WC!, rate: base.byLine.WC!.rate * f[i * 2], newMembers: 0.10 } } } });
+    }
+    await step(t, oldM.code, oldHostM);
+    const oy1M = (await t.read({ code: oldM.code, token: oldHostM })).room.marketByYear?.['1'];
+    eq(oy1M !== undefined && oy1M.model === undefined && oy1M.rm === undefined, true, 'and its market step runs Standard, storing no model and no residual market');
+  }
+
   // ---- TEAM NUMBERS ------------------------------------------------------
   //
   // The first team to join is Team 1, the next Team 2, and so on — stored with
@@ -2604,6 +2690,9 @@ async function dynamoPasses(): Promise<number> {
       },
       async unscale(code) {
         await dynamo.doc.send(new UpdateCommand({ TableName: table, Key: headerKey(code), UpdateExpression: 'REMOVE marketScale' }));
+      },
+      async unmodel(code) {
+        await dynamo.doc.send(new UpdateCommand({ TableName: table, Key: headerKey(code), UpdateExpression: 'REMOVE marketModel' }));
       },
       async legacyRoom(code, from, to) {
         const id = from ? Object.entries((await header(code)).roster).find(([, e]) => e.name === from)?.[0] : undefined;

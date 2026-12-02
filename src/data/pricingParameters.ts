@@ -3290,6 +3290,106 @@ export const MARKET_NEW_FIXED_ADMIN = { share: 0.25, trend: 0.03 } as const;
 export const MARKET_NEW_INTAKE_QUALITY = 0.95;
 
 // ============================================================================
+// THE MARKET MODEL (pr/residual-market) — a host option on room setup:
+// Standard (default) or Residual market. Standard plays exactly as before.
+// Single player and Test player never carry a model; a room stored before the
+// option reads Standard. The model is stamped on the room at creation and on
+// every year's stored market step, so replays and rejoins read what was played.
+//
+// A RESIDUAL MARKET ROOM, at every market level (the market must be on):
+//   1. NO OUTSIDE SUPPLY: no 2% of the room a year, no refill of dropped members.
+//   2. THE BOOKS GROW FROM THEIR OWN MEMBERS: every team's book grows by the
+//      line's exposure trend each year, in play and in the room's pre-game
+//      history (which still ends on today's 2026 book).
+//   3. THE LOSS TREND PER UNIT IS LOWER, so the room's total losses grow at
+//      today's pace with the books growing.
+//   4. THE RESIDUAL MARKET (RM): a hidden pool per line holding non-renewed
+//      members, withdrawn members and members leaving through the second exit,
+//      all at RESIDUAL_MARKET.rmRisk. After rival leavers, a team's remaining
+//      New Members appetite is filled from it, at that risk. It has no results
+//      of its own and is not in market share.
+//   5. TWO-PART LEAVING: price leavers move pairwise to cheaper teams with
+//      appetite as before, and the unplaced ones STAY (no change). The second
+//      exit: a team priced more than `threshold` above the room's average rate
+//      loses min(cap, k × (gap above average − threshold)²) of its book a year
+//      to the RM, drawn at the leaver quality for that gap, so its book worsens.
+//
+// ⚠ WHY: in today's market a team priced far above the room keeps its book —
+// its leavers can only go to a cheaper team with room, and when those are full
+// they stay — so gross overpricing pays. Measured (residual-market test chat,
+// December 2026; scratch switches on aws 51addc7, nothing committed; New
+// version, five years, three lines, eight room codes):
+//   - THE SIX-TEAM RATE CURVE (Staff Retreat, Test Seed, scenarios 20, 16 and
+//     1; two seats at the offset, four at 0%; Expected funding, New Members 5%;
+//     events off; the seats' 2031 surplus ÷ opening). Today: the peak is +25%
+//     on every seed at Medium and High (+25% 2.30–2.66 against 0% 1.33–1.51,
+//     Medium). This model: +20% 1.27–1.38 and +25% 0.95–1.10 against 0%
+//     1.32–1.50 at Medium; +20% 1.02–1.20 and +25% 0.71–0.91 at High — below
+//     pricing at 0% on every seed at both levels. The best price stays +10%
+//     (Medium) and +5–10% (High); −15% to +10% read as today.
+//   - THE REALISTIC 15-TEAM ROOM (scenario 4, no events, development None /
+//     None / Low / Low / Mid; funding 45–85%): the room grows 3.3% a year
+//     (today 1.9%, the outside supply); total net incurred +10.5% a year
+//     (today +10.4%). The 85% team (10–16% above average) loses 7.3% / 9.2% of
+//     its book a year to the second exit (Medium / High), keeps 0.45 / 0.31 of
+//     it, mean rank 12.1 / 14.5 of 15 (today 0.66 / 0.54, 4.8 / 10.6); the 80%
+//     team (7–9% above) loses 0.1–0.3% a year, rank unchanged (2.1 / 4.2); the
+//     75% team none. First place unchanged (T13, 75% funding, all 8 codes).
+//     The RM stays small: 0.4% of the room in 2031, 0.4% a year dropped in,
+//     0.3–0.4% through the second exit, 0.6–0.7% drawn out.
+//   - THE PLAYTEST REPLAY (Test Seed, nine teams' decisions): the room grows
+//     2.5–2.8% a year (today 0%; its teams drop up to 6% a year); first place
+//     Medium T9 (85%) 8 of 8 as today, High T2 6 / T9 2 (today T9 8).
+// The second exit was tried at 5% / 10% / 15% / 7.5%: 15% never fires (a seat
+// at +25% sits only ~15% above the average it raises); 10% leaves +20% paying
+// (at k 30 and 60); 5% at k 20 also hits the 80% team (1.6–1.9% a year, rank
+// 2.1 → 4.2 / 4.4 → 7.8); 7.5% at k 30 leaves +20% above 0% at Medium on every
+// seed; at k 60 the 85% team is hit as hard as 5% at k 20 (11–12% a year, last
+// at High). 7.5% at k 40 is the one that spares the 80% team, penalises the
+// 85% team clearly but less severely, and keeps +20–25% below 0% on every
+// seed. Its margin at +20%, Medium, is narrow: 0.05–0.12.
+// The RM's risk, the loss trend and the RM as a source were set in the same
+// test (versions A–D): with no source the room grows only 1.6–2.9% a year;
+// with the RM's members leaving 20% a year it grows a little slower and
+// changes nothing else.
+// ============================================================================
+
+export type MarketModel = 'standard' | 'residual';
+export const MARKET_MODELS: readonly MarketModel[] = ['standard', 'residual'];
+/** New rooms default to Standard; a room stored before the option reads Standard. */
+export const MARKET_MODEL_DEFAULT: MarketModel = 'standard';
+
+export const RESIDUAL_MARKET = {
+  /**
+   * EXPOSURE TREND, per line: every team's book (and the RM) grows this much a
+   * year, from its existing members, at the start of each played year and in
+   * the pre-game history behind the 2026 book. No new-business penalty: the
+   * members are the team's own.
+   */
+  exposureTrend: { WC: 0.03, GL: 0.03, Property: 0.04 } as PerLine<number>,
+  /**
+   * THE PER-UNIT LOSS TREND in a Residual market room (in place of
+   * SEVERITY_TREND_PER_YEAR's 4% / 8% / 5%), at the draw, in pricing and in the
+   * shocks' cost alike, in play and in the pre-game.
+   *
+   * ⚠ CALIBRATED, NOT SUBTRACTED: cutting the full exposure trend (1% / 5% /
+   * 1%) left the 15-team room's net incurred growing 8.6% a year against
+   * today's 10.4%, because today's room already grows ~2% a year from the
+   * outside supply. Re-solved per line on that room (no events) so its net
+   * incurred grows at today's pace: WC +10.06 → 10.0, GL +12.41 → 12.3,
+   * Property +8.71 → 8.7% a year (eight codes, Medium). The playtest, whose
+   * room barely grows today, then grows its losses faster than today (+5.2–5.6%
+   * against +3.6–3.8%): its event years dominate and both cannot be matched.
+   * The opening surplus falls about $1M (15-team $55.7M against $56.9M).
+   */
+  lossTrend: { WC: 0.029, GL: 0.0685, Property: 0.029 } as PerLine<number>,
+  /** The RM's members' risk (book-risk effect), on the way in and when a team takes them. */
+  rmRisk: 1.10,
+  /** The second exit: above `threshold` over the room's average rate, min(cap, k × (gap − threshold)²) of the book a year. */
+  secondExit: { threshold: 0.075, k: 40, cap: 0.25 },
+} as const;
+
+// ============================================================================
 // THE REGISTRY — what the page is generated from.
 //
 // ⚠ IT IS A SECOND DESCRIPTION OF THE CONSTANTS ABOVE AND THAT IS THE ONE PLACE
@@ -3744,6 +3844,60 @@ export const PRICING_PARAMETER_SECTIONS: ReadonlyArray<ParameterSection> = [
           + 'shrinking team\'s admin (five-team room, the 85% team: admin 30.0% → 25.1%, combined 146.6% → 141.8%), '
           + 'accepting that moderate overpricing (about 75–80% funding) can come out ahead and that +15% beats 0% by '
           + 'up to 0.08 on two seeds (scenarios 20 and 16, Medium, events off; spiral-test chat).',
+      }],
+      ['Market model', {
+        value: `${MARKET_MODEL_DEFAULT === 'standard' ? 'Standard' : 'Residual market'} by default; the host may choose Residual market`,
+        unit: 'host option on room setup, with the market on; stamped on the room and on every year\'s market step',
+        what: 'Standard plays exactly as before. A Residual market room turns the outside supply off, grows every book by '
+          + 'an exposure trend, lowers the per-unit loss trend, keeps a hidden residual market (RM) of dropped, withdrawn '
+          + 'and second-exit members, and adds a second exit for a team priced well above the room\'s average. Single '
+          + 'player and Test player never carry it; a room stored before the option reads Standard.',
+        basis: 'CHOSEN',
+        note: 'Measured (residual-market test chat; six-team rate curve on Staff Retreat, Test Seed, scenarios 20, 16 and 1, '
+          + 'events off): today +25% is the best price on every seed; in a Residual market room +20% and +25% end below '
+          + 'pricing at 0% on every seed at Medium and High, and the best price stays +10% (Medium) / +5–10% (High). '
+          + 'Realistic 15-team room: the room grows 3.3% a year (today 1.9%) with its losses at today\'s pace.',
+      }],
+      ['Residual market: exposure trend', {
+        value: perLine(RESIDUAL_MARKET.exposureTrend, 2), unit: 'per year, every team\'s book and the RM',
+        what: 'Each book grows from its own members at the start of every played year, and the pre-game history is '
+          + 'deflated by it behind the 2026 book (no new-business penalty on the growth). Residual market rooms only.',
+        basis: 'CHOSEN',
+        note: 'Replaces the outside supply (off in these rooms) as the room\'s growth: 15-team room 3.3% a year, playtest '
+          + '2.5–2.8% (its teams drop up to 6% a year).',
+      }],
+      ['Residual market: loss trend', {
+        value: perLine(RESIDUAL_MARKET.lossTrend, 4), unit: 'per year, per unit of exposure',
+        what: 'In place of the severity trend in Residual market rooms: at the draw, in pricing and in the shocks\' cost, '
+          + 'in play and in the pre-game.',
+        basis: 'CHOSEN',
+        note: 'Calibrated, not subtracted: solved per line so the realistic 15-team room\'s net incurred grows at today\'s pace (WC 10.0 / GL 12.3 / '
+          + 'Property 8.7% a year against 10.06 / 12.41 / 8.71). Cutting the full exposure trend (1% / 5% / 1%) left it '
+          + '1.8–1.9 points a year slow. The playtest then grows its losses faster than today (+5.2–5.6% against +3.6–3.8%); '
+          + 'the opening surplus falls about $1M.',
+      }],
+      ['Residual market: the RM', {
+        value: `risk ${RESIDUAL_MARKET.rmRisk.toFixed(2)}; no results, not in market share`,
+        unit: 'per line',
+        what: 'Holds non-renewed members, withdrawn members and second-exit leavers. After rival leavers, each team\'s '
+          + 'remaining New Members appetite is filled from it (shared as the outside supply was, cheaper teams first), '
+          + 'at its risk.',
+        basis: 'CHOSEN',
+        note: 'Without the RM as a source the room grows only 1.6–2.9% a year (dropped members are lost). Drawing from it is '
+          + 'a real trade-off where it is large (playtest: one team +$2.4M, another −$3.0M); in the 15-team room it stays '
+          + 'about 0.4% of the room.',
+      }],
+      ['Residual market: second exit', {
+        value: `above ${RESIDUAL_MARKET.secondExit.threshold * 100}% over the room's average rate: `
+          + `min(${RESIDUAL_MARKET.secondExit.cap * 100}%, ${RESIDUAL_MARKET.secondExit.k} × (gap − ${RESIDUAL_MARKET.secondExit.threshold * 100}%)²) of the book a year`,
+        unit: 'to the RM, at the leaver quality for the gap',
+        what: 'Pairwise leaving to cheaper teams with appetite is unchanged and its unplaced leavers stay. A team priced '
+          + 'well above the room\'s average also loses this share to the RM, so gross overpricing no longer keeps its book.',
+        basis: 'CHOSEN',
+        note: 'Thresholds 5% / 7.5% / 10% / 15% at two or three strengths each: 7.5% at k 40 alone spares the 80% team '
+          + '(0.1–0.3% a year), penalises the 85% team clearly but less than 5% at k 20 (7.3% / 9.2% a year, book kept '
+          + '0.45 / 0.31, against 9.9% / 11.4% and 0.37 / 0.26), and keeps +20–25% below 0% on every seed (margin at '
+          + '+20% Medium 0.05–0.12). 15% never fires; 10% leaves +20% paying; 7.5% at k 30 leaves +20% above 0% at Medium.',
       }],
     ],
   },

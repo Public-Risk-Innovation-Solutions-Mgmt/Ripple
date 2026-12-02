@@ -22,6 +22,7 @@
 // numbers the team never played — the decisions-history defect's class.
 // ============================================================================
 
+import { marketModelOf, withMarketModel } from '../../utils/marketModel';
 import { openingRoster } from '../../game/openingRoster';
 import { scenarioInstance } from '../../utils/instanceGenerator';
 import { runPriorHistory } from '../../utils/priorHistoryEngine';
@@ -34,7 +35,7 @@ import { gameShocksOn } from '../../utils/shockLosses';
 
 export type RoomBuildInputs = Pick<RoomView,
   'seed' | 'yearCount' | 'startingYear' | 'eventName' | 'poolName' | 'shocks' | 'priorDevelopment' | 'developmentLevels'
-  | 'developmentLevelsByYear' | 'shocksOn' | 'marketVersion' | 'market'> & Partial<Pick<RoomView, 'teamPoolNames'>>;
+  | 'developmentLevelsByYear' | 'shocksOn' | 'marketVersion' | 'market' | 'marketModel'> & Partial<Pick<RoomView, 'teamPoolNames'>>;
 
 export interface BuiltTeamGame {
   gameState: GameState;
@@ -44,7 +45,7 @@ export interface BuiltTeamGame {
   opening: { result: ResultSet; gameState: GameState } | null;
 }
 
-export function buildTeamGame(
+function buildTeamGameImpl(
   r: RoomBuildInputs, lines: readonly CoverageLine[],
   // THE TEAM'S OWN POOL NAME (RoomView.teamPoolNames): a room where each team
   // names its pool passes the team's shown name here. Absent — an older room, or
@@ -85,6 +86,9 @@ export function buildTeamGame(
     // Expense line (utils/fixedAdmin showsAdminSplit). The engine books such a
     // room's admin identically either way.
     ...(r.marketVersion === 'new' && (r.market ?? 'off') !== 'off' ? { marketVersion: 'new' as const } : {}),
+    // THE ROOM'S MARKET MODEL (pr/residual-market): only a Residual market room with the market on writes it
+    // (a room cannot be created Residual with the market Off); every other room builds exactly as before.
+    ...(r.marketModel === 'residual' && (r.market ?? 'off') !== 'off' ? { marketModel: 'residual' as const } : {}),
     // ⚠ THE HOST SCHEDULES THE SHOCKS. On the new loss engine a session fires
     // only what the room scheduled and consults no probability; singleplayer
     // leaves this absent and draws from the catalogue. Read by nothing with
@@ -141,7 +145,7 @@ export interface ProducedYear {
 // Advance a team's game to `targetYear` (exclusive) on its own recorded
 // decisions — an unlocked year plays its round's start (decisionsForYear). Returns the new
 // state and every year it produced, oldest first.
-export function replayTeamYears(
+function replayTeamYearsImpl(
   start: GameState,
   targetYear: number,
   decisionsByYear: Record<string, JsonValue> | undefined,
@@ -194,4 +198,20 @@ export function replayTeamYears(
     produced.push({ result: settled.result, poolState: settled.poolState, gameState: state, surplusRange: surplusRange(state, year) });
   }
   return { state, produced };
+}
+
+/**
+ * A TEAM'S GAME, BUILT UNDER ITS ROOM'S MARKET MODEL (pr/residual-market; utils/marketModel): a Residual market
+ * room's pre-game history grows its books and trends its losses at the room's own rates, ending on the same 2026
+ * book. Every other room builds exactly as before.
+ */
+export function buildTeamGame(...args: Parameters<typeof buildTeamGameImpl>): ReturnType<typeof buildTeamGameImpl> {
+  const [r] = args;
+  return withMarketModel(r.marketModel === 'residual' && (r.market ?? 'off') !== 'off' ? 'residual' : 'standard',
+    () => buildTeamGameImpl(...args));
+}
+
+/** replayTeamYears under the game's own market model (utils/marketModel). */
+export function replayTeamYears(...args: Parameters<typeof replayTeamYearsImpl>): ReturnType<typeof replayTeamYearsImpl> {
+  return withMarketModel(marketModelOf(args[0]), () => replayTeamYearsImpl(...args));
 }

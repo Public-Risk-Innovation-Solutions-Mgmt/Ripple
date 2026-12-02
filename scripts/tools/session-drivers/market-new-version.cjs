@@ -152,7 +152,8 @@ async function setupRoom(host, API, name, version) {
     'Game Setup names the level ("Market competition: Medium.") with no version wording', levelNote);
   ok(/25% of each team.s admin is fixed/.test(levelNote), 'and says what is fixed of each team\'s admin');
   const hist = (await host.textContent('[data-testid="edit-history-note"]')).trim();
-  ok(hist === 'Market competition: Medium (set when the room was created).', 'the change history opens with the level alone', hist);
+  // pr/residual-market: the change history names the room's market model too (Standard here).
+  ok(hist === 'Market competition: Medium · Market model: Standard (set when the room was created).', 'the change history opens with the level and the market model, no version wording', hist);
   await shot(host, '02-game-setup.png');
 
   // ---- four teams join and set their year -------------------------------------

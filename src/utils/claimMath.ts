@@ -9,6 +9,7 @@
 // engine — this module is only for math that must not fork between lines.
 
 import { SeededRandom } from './random';
+import { currentMarketModel } from './marketModel';
 
 // --- standard normal CDF and inverse ----------------------------------------
 
@@ -231,8 +232,13 @@ export function memoizeByYear(
   fn: (year: number) => number,
   keyOf: (year: number) => number = year => year,
 ): (year: number) => number {
-  const cache = new Map<number, number>();
+  // ONE CACHE PER MARKET MODEL (pr/residual-market): a Residual market room's
+  // game trends at its own rate, so its values never share a slot with a
+  // Standard game's (utils/marketModel). Standard reads the cache it always had.
+  const standard = new Map<number, number>();
+  const residual = new Map<number, number>();
   return (year: number) => {
+    const cache = currentMarketModel() === 'residual' ? residual : standard;
     const key = keyOf(year);
     const hit = cache.get(key);
     if (hit !== undefined) return hit;

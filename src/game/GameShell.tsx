@@ -31,6 +31,7 @@
 //                   session player does not write the save at all.
 // ============================================================================
 
+import { marketModelOf, setScreenMarketModel } from '../utils/marketModel';
 import React from 'react';
 import { Layers, HardHat, Scale, Building2, ChevronRight } from 'lucide-react';
 
@@ -180,6 +181,10 @@ export default function GameShell({
   setupPage, loanPrompt, banner, decisionsDisabled, statusStrip, multiplayer, roomMarketShare, teamNumber, showSeed, marketSurvey, statementStandings,
   lineActivity, onLineReviewed,
 }: GameShellProps) {
+  // THE SCREENS PRICE AND TREND AS THIS GAME DOES (pr/residual-market; utils/marketModel): set before any
+  // panel below renders, from the one game this browser shows. Standard for every game but a Residual market
+  // room's, so single player and Test player read exactly what they always did.
+  setScreenMarketModel(gameState ? marketModelOf(gameState) : 'standard');
   const isStarted = gameState?.isStarted ?? false;
   const activeLines = gameState?.setup.activeLines ?? [];
   // The sub-menu's "n of N" badge — Pool plus each active line.

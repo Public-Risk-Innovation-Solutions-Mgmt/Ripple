@@ -2078,7 +2078,16 @@ const BASELINE = process.env.RENDER_BASELINE
 //     "rates per $100 of exposure, Property's per $100,000 of TIV." on a mixed
 //     pool (8).
 // No percentage, no dollar amount, no exposure and no other word moves. 134 match.
-  ?? path.join(__dirname, '../../baselines/RENDER_IDENTITY_v160.json');
+// v162: THE SAVE KEY v66 -> v67 (pr/residual-market; numbered past every export
+// and render baseline on any branch — export v161 is this branch's). The
+// control: aws fc2e23f's own build reproduces v160 here 174 of 174. Word-diffed
+// (RENDER_TEXT_DIR both sides), 26 move — every Year Walkthrough, by exactly one
+// word each: the save key it shows, "riskpool_gamestate_v66" ->
+// "riskpool_gamestate_v67". The market model is a hosted room option; this
+// baseline plays single-player configurations, so nothing else can move, and
+// nothing does. The setup option and a Residual market room's screens are
+// residual-market.cjs's. 148 match.
+  ?? path.join(__dirname, '../../baselines/RENDER_IDENTITY_v162.json');
 const WRITE = process.argv.includes('--write');
 const BASE_URL = process.env.RENDER_URL ?? 'http://127.0.0.1:4173';
 // The image ships chromium 1194; a newer `playwright` expects its own build and

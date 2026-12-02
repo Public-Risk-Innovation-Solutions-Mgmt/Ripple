@@ -1,6 +1,7 @@
 // Core simulation engine for Risk Pool Simulation v1
 // Premium formula: Premium = Exposure($M) × Rate_per_$100_payroll × 10,000
 
+import { marketModelOf, withMarketModel } from './marketModel';
 import { alaeRatioFor } from './alaeRatio';
 import { adminOverrunFor } from './adminOverrun';
 import { fixedAdminDollars } from './fixedAdmin';
@@ -3500,7 +3501,7 @@ export interface ProcessYearResult {
 // any line that ends negative without a loan produces a loanOffer for the
 // player to resolve. When no line is deficient and no loan is outstanding, all
 // of the loan logic is inert — a healthy WC-only game is byte-identical to v3.
-export function processYear(
+function processYearImpl(
   gameState: GameState,
   rawDecisions: DecisionSet,
   /**
@@ -6084,4 +6085,12 @@ export function ibnerUnwindWeight(horizon: number, step: number): number {
   // Sum of rho^0..rho^(H-1), the normaliser that makes the weights total 1.
   const denom = rho === 1 ? horizon : (1 - Math.pow(rho, horizon)) / (1 - rho);
   return Math.pow(rho, step - 1) / denom;
+}
+
+/**
+ * processYear under the game's own market model (pr/residual-market; utils/marketModel): a Residual market room's
+ * game trends its losses and grows its books at its own rates, whatever ran before it in this process.
+ */
+export function processYear(...args: Parameters<typeof processYearImpl>): ReturnType<typeof processYearImpl> {
+  return withMarketModel(marketModelOf(args[0]), () => processYearImpl(...args));
 }

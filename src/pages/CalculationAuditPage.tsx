@@ -7,6 +7,7 @@
 // engine figure (investment income from the market, the cash sweep, the
 // funding build-up) and the gate fails if the engine moves away from it.
 // ============================================================================
+import { severityTrendPerYear } from '../utils/marketModel';
 import React, { useState } from 'react';
 import { hasStaticClf, RESERVE_MARGIN_CONFIDENCE, staticClf } from '../data/clfTables';
 import { lookupCLF, ibnerBookingBias } from '../utils/simulationEngine';
@@ -58,7 +59,7 @@ import {
 } from '../data/defaultAssumptions';
 import { MARKET_MEMBER_COUNT, MARKET_TOTAL_EXPOSURE } from '../data/memberCatalog';
 import { RETENTION_PROBABILITY_BOUNDS, WITHDRAWAL_NOISE_RANGE } from '../utils/membershipEngine';
-import { ADMIN_OVERRUN_RANGE, ADMIN_SHARE_OF_PREMIUM, AGGREGATE_STOP, DEVELOPMENT_SPEED, FREQUENCY_TREND_PER_YEAR, SEVERITY_TREND_PER_YEAR, newLossEngineRuns, NEW_RATE_STACK, RISK_CONTROL } from '../data/pricingParameters';
+import { ADMIN_OVERRUN_RANGE, ADMIN_SHARE_OF_PREMIUM, AGGREGATE_STOP, DEVELOPMENT_SPEED, FREQUENCY_TREND_PER_YEAR, newLossEngineRuns, NEW_RATE_STACK, RISK_CONTROL } from '../data/pricingParameters';
 import { placementFor } from '../utils/reinsuranceOptions';
 import { effectiveRiskControlIncentivePct, expenseDivisor } from '../utils/linePricing';
 import { defaultLineDecisionSet } from '../utils/decisionDefaults';
@@ -1280,7 +1281,7 @@ function buildAssumptionRows(): AuditRow[] {
       // by the constants below — so the row states those, from those.
       metric: 'Loss Trend',
       value: (['WC', 'GL', 'Property'] as const)
-        .map(l => `${l} severity ${signedPct(SEVERITY_TREND_PER_YEAR[l])}, frequency ${signedPct(FREQUENCY_TREND_PER_YEAR[l])}`)
+        .map(l => `${l} severity ${signedPct(severityTrendPerYear(l))}, frequency ${signedPct(FREQUENCY_TREND_PER_YEAR[l])}`)
         .join('; '),
       formula: 'Per line, per year, applied to each claim as it is drawn and frozen onto it at its accident year.',
       note:

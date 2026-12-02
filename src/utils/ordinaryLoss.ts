@@ -34,13 +34,14 @@
 // ============================================================================
 
 import {
-  BASELINE_CV, EXPECTED_ORDINARY_LOSS_COST_PER_100, FLAT_PRE_GAME, MEMBER_LUCK_CV, MEMBER_RISK_CV, SEVERITY_TREND_PER_YEAR,
+  BASELINE_CV, EXPECTED_ORDINARY_LOSS_COST_PER_100, FLAT_PRE_GAME, MEMBER_LUCK_CV, MEMBER_RISK_CV,
   SHOCK_T_BASIS_PER_100, UNDERWRITING_MEMBERS,
 } from '../data/pricingParameters';
 // ⚠ A CALL-TIME CYCLE, AND SAFE AS ONE: shockExpectation imports this module,
 // and the routine fold it computes is read here only inside functions, never
 // while either module is loading.
 import { routineFoldPer100 } from './shockExpectation';
+import { severityTrendPerYear } from './marketModel';
 import { upFrontTrendFactor } from '../data/paidDevelopmentPatterns';
 import { deriveSubRng, type SeededRandom } from './random';
 import { bookExposureOf, getMemberExposure, type Book } from './lineHelpers';
@@ -65,7 +66,8 @@ export function ordinaryLossCostPer100(line: CoverageLine, yearNumber: number): 
  * their large losses all read it, so the whole accident year carries it.
  */
 export function bookedCostLevel(line: CoverageLine, yearNumber: number): number {
-  return Math.pow(1 + SEVERITY_TREND_PER_YEAR[line], yearNumber - 1) * upFrontTrendFactor(line);
+  // The model's per-unit trend (utils/marketModel): SEVERITY_TREND_PER_YEAR in Standard.
+  return Math.pow(1 + severityTrendPerYear(line), yearNumber - 1) * upFrontTrendFactor(line);
 }
 
 /** The ordinary cost per $100 WITHOUT the routine fold. */

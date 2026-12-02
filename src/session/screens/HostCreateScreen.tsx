@@ -26,7 +26,7 @@ import { sessionTransport, isSessionError, type ScheduledShockSpec, type Session
 import type { DevelopmentLevels } from '../contract';
 import { DevelopmentByYearTable, DevelopmentLevelSelect, ShockScheduleFields, type LevelsRow } from '../../components/GameRulesFields';
 import { startingEdits, startingLevelsByYear } from '../../utils/gameEdits';
-import { ADVERSE_DEVELOPMENT_RANGE, ADVERSE_DEVELOPMENT_DEFAULT_LEVEL, MARKET_DEFAULT_LEVEL, MARKET_LEVELS, MARKET_NEW_FIXED_ADMIN, type DevelopmentSetting, type MarketLevel } from '../../data/pricingParameters';
+import { ADVERSE_DEVELOPMENT_RANGE, ADVERSE_DEVELOPMENT_DEFAULT_LEVEL, MARKET_DEFAULT_LEVEL, MARKET_LEVELS, MARKET_MODEL_DEFAULT, MARKET_NEW_FIXED_ADMIN, RESIDUAL_MARKET, type DevelopmentSetting, type MarketLevel, type MarketModel } from '../../data/pricingParameters';
 import type { CoverageLine, GameSetupSettings } from '../../types/simulation';
 import { GAME_LENGTH_YEARS } from '../../data/defaultAssumptions';
 import { LINE_FULL_NAME } from '../../utils/lineDisplay';
@@ -78,6 +78,8 @@ export default function HostCreateScreen({ soloTest }: { soloTest?: SoloTestMode
   const [expectedTeams, setExpectedTeams] = useState(3);
   // MARKET COMPETITION: hosted rooms only (Test player plays alone, with no market).
   const [market, setMarket] = useState<MarketLevel>(MARKET_DEFAULT_LEVEL);
+  // THE MARKET MODEL (pr/residual-market): Standard by default; Residual market only with the market on.
+  const [marketModel, setMarketModel] = useState<MarketModel>(MARKET_MODEL_DEFAULT);
   // ⚠ ALL THREE LINES ON BY DEFAULT, which is what every room played when teams
   // chose for themselves — so a host who changes nothing gets the old game.
   const [lines, setLines] = useState<CoverageLine[]>(() => soloTest ? [...soloTest.initial.activeLines] : [...LINE_ORDER]);
@@ -183,6 +185,8 @@ export default function HostCreateScreen({ soloTest }: { soloTest?: SoloTestMode
         ...(devMode === 'advanced' ? { developmentLevelsByYear: advancedByYear() } : {}),
         shocks,
         market,
+        // Only with the market on: the server refuses a Residual market room without one.
+        ...(market !== 'off' ? { marketModel } : {}),
       });
       // ⚠ PERSIST THE HOST TOKEN BEFORE NAVIGATING. The room exists the moment
       // createRoom resolves; a navigation that happened first and then failed to
@@ -356,6 +360,32 @@ export default function HostCreateScreen({ soloTest }: { soloTest?: SoloTestMode
                 {MARKET_NEW_FIXED_ADMIN.share * 100}% of each team&apos;s admin is fixed at its year-1 dollars, growing{' '}
                 {MARKET_NEW_FIXED_ADMIN.trend * 100}% a year, so a team whose book shrinks keeps some of its overheads.
               </p>
+            )}
+            {/* THE MARKET MODEL (pr/residual-market): Standard plays as before; Residual market is the host's option. */}
+            {market !== 'off' && (
+              <>
+                <label className="mt-3 block max-w-[220px]">
+                  <span className="text-xs font-medium uppercase tracking-wide text-slate-500">Market model</span>
+                  <select
+                    data-testid="market-model"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    value={marketModel}
+                    onChange={e => setMarketModel(e.target.value as MarketModel)}
+                  >
+                    <option value="standard">Standard</option>
+                    <option value="residual">Residual market</option>
+                  </select>
+                </label>
+                <p className="mt-1.5 text-xs text-black" data-testid="market-model-note">
+                  {marketModel === 'standard'
+                    ? 'Standard: the market as it has always played — new members arrive from outside the room each year.'
+                    : <>Residual market: no members arrive from outside; every team&apos;s book grows from its own members
+                      ({RESIDUAL_MARKET.exposureTrend.WC * 100}% a year on Workers&apos; Compensation and General Liability,
+                      {' '}{RESIDUAL_MARKET.exposureTrend.Property * 100}% on Property). Dropped members, and members leaving a team priced
+                      more than {RESIDUAL_MARKET.secondExit.threshold * 100}% above the room&apos;s average, go to a hidden residual
+                      market at worse risk, where teams with appetite to spare can take them back.</>}
+                </p>
+              </>
             )}
           </div>}
 

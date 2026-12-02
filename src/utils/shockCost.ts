@@ -8,10 +8,12 @@
 
 import { SHOCK_COST_FOLLOWS_EXPOSURE, SHOCK_COST_TREND } from '../data/pricingParameters';
 import type { CoverageLine } from '../types/simulation';
+import { currentMarketModel, severityTrendPerYear } from './marketModel';
 
 /** (1 + trend)^(years since year 1) — the base year is the game's year 1. */
 export const shockTrendFactor = (line: CoverageLine, yearNumber: number): number =>
-  Math.pow(1 + SHOCK_COST_TREND[line], Math.max(1, yearNumber) - 1);
+  // SHOCK_COST_TREND in Standard (the severity trend); a Residual market room's per-unit trend (utils/marketModel).
+  Math.pow(1 + (currentMarketModel() === 'residual' ? severityTrendPerYear(line) : SHOCK_COST_TREND[line]), Math.max(1, yearNumber) - 1);
 
 /**
  * The whole factor. `exposure` is the book as quoted for the year, `base` year

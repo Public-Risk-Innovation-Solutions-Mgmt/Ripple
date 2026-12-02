@@ -243,6 +243,15 @@ export default function HostTeamsTab({ room, code, hostToken }: Props) {
   const [renameTeam, setRenameTeam] = useState<string | null>(null);
   return (
     <>
+      {/* THE ROOM'S MARKET MODEL (pr/residual-market), said above the table in a Residual market room. The residual
+          market itself is hidden: it has no results and no market share, so nothing of it is in the table. */}
+      {room.marketModel === 'residual' && (room.market ?? 'off') !== 'off' && (
+        <p data-testid="teams-market-model" className="mx-auto max-w-screen-2xl px-4 pt-4 text-xs text-slate-600">
+          Market model: <span className="font-medium text-slate-800">Residual market</span> — books grow from their own
+          members each year, and dropped members and those leaving a team priced well above the room&apos;s average go to a
+          hidden residual market. Market share counts the teams only.
+        </p>
+      )}
       <StandingsTable
         teams={room.teams}
         marketShares={room.marketShares}
