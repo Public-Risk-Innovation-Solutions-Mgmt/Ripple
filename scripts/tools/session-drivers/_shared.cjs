@@ -44,6 +44,21 @@
 //                         full "...: Increased Medical Fee Schedule" on the news
 //                         banner, Events so far and the Year Walkthrough; and
 //                         "WC Reform" nowhere — Test player and hosted.
+//   event-news-all    92  every event in the catalogue, one Test player game each:
+//                         the banner names it, says what happened and on which
+//                         lines, with no figure, and Events so far lists it;
+//                         Social Inflation's later-year notes, Nuclear Verdict's
+//                         none (pr/shock-events-display). --shots DIR saves each
+//                         banner.
+//   market-new-version 20  a hosted room on the New market, the only version for
+//                         new rooms (pr/market-new-only): setup offers the level
+//                         and no version, with the fixed-admin note; Game Setup
+//                         and the change history name the level only; two years,
+//                         members moving on the Teams tab; a second device
+//                         replaying the years exactly; an older Current room
+//                         (made in the browser's own room store) keeping its
+//                         note; Test player offering no market. --- SCREENSHOTS=1
+//                         saves them.
 //   replay-fidelity    8  vary decisions across three years, reload, and require
 //                         the rebuilt results to match what was posted AT THE TIME.
 //   downloads          7  clicks all three export buttons and requires a file to
@@ -272,4 +287,27 @@ async function lockAndConfirm(page) {
   await box.waitFor({ state: 'detached', timeout: 10000 });
 }
 
-module.exports = { BASE, REPO, launchBrowser, requireServer, asPlayer, asAdmin, statementPdfDiffs, lockAndConfirm };
+/**
+ * NO "BACK TO LOBBY" FOR A TEAM OR A VIEWER (pr/no-lobby-for-teams). Counts every
+ * control on the page that would take its user to the lobby by that name — the
+ * old testid, and any button or link reading "Back to Lobby" / "Back to the
+ * Lobby" — so a renamed testid cannot hide one.
+ */
+async function lobbyButtonCount(page) {
+  const byId = await page.locator('[data-testid="back-to-lobby"]').count();
+  const byText = await page.locator('button, a, [role="button"]').filter({ hasText: /back to (the )?lobby/i }).count();
+  return byId + byText;
+}
+/** `ok` the driver's own; `pages` [label, page] pairs for teams and viewers; `host` the host's page, or null. */
+async function checkLobbyButtons(ok, pages, host) {
+  for (const [label, page] of pages) {
+    const n = await lobbyButtonCount(page);
+    ok(n === 0, `no Back to Lobby button for ${label} (${n})`);
+  }
+  if (host) {
+    const link = host.locator('[data-testid="host-main-page-link"]');
+    ok(await link.count() === 1 && await link.isVisible(), 'the host still has its way back to the lobby ("Main page")');
+  }
+}
+
+module.exports = { BASE, REPO, launchBrowser, requireServer, asPlayer, asAdmin, statementPdfDiffs, lockAndConfirm, lobbyButtonCount, checkLobbyButtons };

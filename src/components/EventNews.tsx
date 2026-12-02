@@ -21,6 +21,8 @@ import { eventNewsByYear, type EventNews } from '../utils/yearEvents';
 import { LINE_FULL_NAME } from '../utils/lineDisplay';
 
 const linesText = (n: EventNews) => n.lines.map(l => LINE_FULL_NAME[l]).join(', ');
+/** The banner's "Your lines affected" — none for an event that names no lines (Investment Loss: its sentence says what it touched). */
+const affectedText = (n: EventNews) => (n.lines.length ? `Your lines affected: ${linesText(n)}.` : '');
 
 /** The banner: the events new in the year just played, until dismissed. */
 export function EventNewsBanner({ played, startingYear }: { played: ResultSet[]; startingYear: number }) {
@@ -40,7 +42,7 @@ export function EventNewsBanner({ played, startingYear }: { played: ResultSet[];
             <p key={n.key} data-testid="event-news-item">
               <span className="font-medium">{n.label}.</span>{' '}
               {n.description}{' '}
-              <span className="text-amber-700">Your lines affected: {linesText(n)}.</span>
+              <span className="text-amber-700">{affectedText(n)}</span>
             </p>
           ))}
           <p className="text-xs text-amber-700">Its effect is in your {year} results.</p>
@@ -66,8 +68,9 @@ export function EventsPanel({ played, startingYear }: { played: ResultSet[]; sta
           {rows.map(({ year, n }) => (
             <li key={`${year}-${n.key}`} data-testid="events-panel-item">
               <span className="font-mono text-gray-500">{year}</span>{' '}
-              <span className="font-medium">{n.label}</span> — {n.description}{' '}
-              <span className="text-gray-500">({linesText(n)})</span>
+              <span className="font-medium">{n.label}</span>
+              {' '}— {n.description}{' '}
+              {n.lines.length > 0 && <span className="text-gray-500">({linesText(n)})</span>}
             </li>
           ))}
         </ul>

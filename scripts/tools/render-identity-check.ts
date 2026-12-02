@@ -384,6 +384,27 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // text (RENDER_TEXT_DIR): on each of the 26, exactly two insertions and nothing
 // removed or changed — the index ("SECTIONS" and its seven entries) and the
 // Decisions section after the Reinsurance section. No key added or removed.
+// v151: COVER COSTS TWICE ITS TABLE PRICE IN EVERY YEAR, THE PRIOR BOARD'S
+// HISTORY INCLUDED (wip/cover-price-double; COVER_PRICE_FACTOR x2.0; save key
+// v64 -> v65), on aws cb0ac7e, whose own build reproduced v150, 174 of 174.
+// 140 of 174 move. Attributed exactly with a third build — this branch with
+// COVER_PRICE_FACTOR.factor set to 1 — word-diffed against the control's text
+// (RENDER_TEXT_DIR): it moves 26, the Year Walkthrough screens, each by the
+// Version only (riskpool_gamestate_v64 -> v65). Every other move, head against
+// that build, is the price of cover: the Decisions page's cover prices, each
+// twice ($9M xs $1M on GL $487,500/yr -> $975,000/yr) and the aggregate covers'
+// ($675,955 -> $1,351,911); the Rate Indication's reinsurance per $100 (0.079 ->
+// 0.159); the opening surplus in the header, Introduction and Decisions (GL
+// $20.85M -> $20.83M, WC $21.40M -> $21.38M, Property $20.10M -> $20.06M) — the
+// prior board's history now paying the doubled price — and the history's
+// written premium, current rate, loss, combined and operating ratios,
+// investment and operating income, assets and net worth on the Annual
+// Statement; the rate's change against last year on Decisions (+3.5% -> +0.5%,
+// last year's rate now carrying the doubled cover); the Year Walkthrough's
+// surplus, investment income and capital steps and Year codes. No loss,
+// reserve, recovery, exposure or member figure moves. By screen: Annual
+// Statement, Decision History, Decisions and Year Walkthrough 26 each,
+// Introduction 16, Rate Indication 10, the header 10. No key added or removed.
 const BASELINE = process.env.RENDER_BASELINE
 //
 // ⚠ v17 -> v18: THE CATASTROPHE CAPITAL TERM AND THE COMMON OPENING MULTIPLE.
@@ -1867,7 +1888,206 @@ const BASELINE = process.env.RENDER_BASELINE
 //   $100 of the book billed" on GL) — 13 y2 walkthrough screens, words and
 //   codes only, no figure (the harness never moves its books).
 // No key added or removed.
-  ?? path.join(__dirname, '../../baselines/RENDER_IDENTITY_v132.json');
+// v133: LEGISLATION CHANGE AND WORKERS COMP LEGISLATION REDESIGNED
+// (pr/legislation-step). The control ran first: aws f74aa88, served on 4181,
+// reproduced v132 174 of 174. 26 of 174 move — every Year Walkthrough screen
+// (y0 and y2, every line and the pool, in all five games) — and each was
+// diffed word by word (RENDER_TEXT_DIR on both sides): one word on each, the
+// download's save key, riskpool_gamestate_v52 -> v53. No figure moves on any
+// screen: no game here fires either event in the years shown, and no screen
+// shows the GL expectation the game's map moves (VALUE_IDENTITY v97). No key
+// added or removed.
+// v134: THE FULL RIPPLE LOGO IN THE TOP BAR (pr/top-bar-logo, recaptured on
+// top of aws 03405a2 after merging #94; the next free number past aws's v133 —
+// no other branch holds v134). The control ran first: aws 03405a2's own build
+// reproduced v133, 174 of 174. 134 of 174 move — every screen whose text
+// includes the top bar — and word-diffed against 03405a2's own text
+// (RENDER_TEXT_DIR) each moves in exactly one place: the word "RIPPLE" is gone
+// from the bar (the logo is an image; its alt text is not page text). #94's own
+// moves (the save key v52 -> v53 on the Year Walkthrough) are already in v133,
+// so none shows here. No key added or removed.
+// v136: THE ANNUAL STATEMENT'S MARKET SURVEY SECTION (pr/statement-market-
+// survey, from aws ee29d9f, merged with aws fabff9b (#96, the top bar); numbered
+// past v135, which was left for #96 while it was open — it merged needing none).
+// aws ee29d9f and aws fabff9b each reproduced v134 174 of 174 here first, and
+// the merged tree reproduces v136. 26 of 174
+// keys move — every Annual Statement screen, each word-diffed against the
+// control (RENDER_TEXT_DIR both sides), and each by two insertions and nothing
+// else: the sticky index's "Market Survey" entry, before Decisions; and the
+// section before the Decisions section — its title on the screen's view
+// ("Market Survey — General Liability"), the year ("Results for 2028"), the
+// nine heads, the harness's single-player pool as its one row ("—, Render
+// Identity Pool, 1st, 1.30, $5.91 (+4.1%), 20.4%, 104.4%, $27.09M, —" on GL
+// at y2) and the tab's note. No other screen moves; no key added or removed.
+// v137: THE ASSET MIX 20/75/5 EVERYWHERE (pr/asset-mix-20-75-5). aws a509c23b,
+// served on 4174, reproduced v136 174 of 174 here first. 154 of 174 keys move —
+// every screen that shows a surplus, an investment figure or the allocation,
+// each word-diffed against the control (RENDER_TEXT_DIR both sides). 985 of the
+// 1,105 changed runs are numbers, every one on one of: the top bar's Surplus;
+// the Introduction's opening surplus ("closed last year with about") and its
+// "currently holds 20% cash, 75% bonds and 5% equities"; the Decisions page's
+// allocation (Cash / Bonds / Equities) and "Surplus available" beside the
+// dividend; Decision History's allocation; the Annual Statement's Investment
+// Income, Net Operating Income, Operating Ratio, Invested assets, Net Worth,
+// Earned Surplus, Premium to Surplus, Reserve to Surplus and its Asset Mix, and
+// the Market Survey row's premium to surplus and net surplus (its rate, "GL
+// $5.91 (+4.1%)", does not move); the Year Walkthrough's investment, surplus
+// and capital figures. The other 120 are words, and only: the Year
+// Walkthrough's save key (riskpool_gamestate_v53 -> v54, all 26), its Year and
+// Decisions codes and "Depends on your decisions" codes, and "Asset mix
+// 10/80/10" -> "20/75/5". No rate, premium, loss or reserve figure moves; no
+// key added or removed.
+// v138: "RIPPLE SCORE" RENAMED "RIPPLE RANKING" (wip/ripple-ranking), on aws
+// eb46264, which reproduces v137 here 174 of 174. Word-diffed (RENDER_TEXT_DIR
+// both sides), 26 move — every Annual Statement, each in its Market Survey
+// section only and in no other word: the column head "Ripple Score" ->
+// "Ripple Ranking" and the note "Ripple Score is for now … the full score is
+// still being designed" -> "Ripple Ranking … the full ranking …" (two
+// "Score" and one "score" a screen). No figure moves. 148 match.
+// v139: THE SAVE KEY v54 -> v55 (pr/market-new-version), on aws 9f12c55, which
+// reproduces v138 here 174 of 174. Word-diffed (RENDER_TEXT_DIR both sides), 26
+// move — every Year Walkthrough, by one line each and one word: the save key it
+// shows, "riskpool_gamestate_v54" -> "riskpool_gamestate_v55". With the key
+// normalised all 26 are identical to the control. The market version is hosted
+// only; no single-player figure moves. 148 match.
+// v140: THE SAVE KEY v55 -> v56 (pr/market-new-intake), on aws 89d5cec, which
+// reproduces v139 here 174 of 174. Word-diffed (RENDER_TEXT_DIR both sides), 26
+// move — every Year Walkthrough, by one line each and one word: the save key it
+// shows, "riskpool_gamestate_v55" -> "riskpool_gamestate_v56". With the key
+// normalised all 26 are identical to the control. Intake at average quality is
+// New-version market rooms only; no single-player figure moves. 148 match.
+// v141: THE SAVE KEY v56 -> v57 (pr/market-new-intake-095), on aws daf8bdc,
+// which reproduces v140 here 174 of 174. Word-diffed (RENDER_TEXT_DIR both
+// sides), 26 move — every Year Walkthrough, by one line each and one word: the
+// save key it shows, "riskpool_gamestate_v56" -> "riskpool_gamestate_v57".
+// With the key normalised all 26 are identical to the control. Intake at 0.95
+// is New-version market rooms only; no single-player figure moves. 148 match.
+// v143: NAMED SCENARIOS AND SLOT 20'S NEW SEED (pr/named-scenarios, from aws
+// 7af0fc6; numbered past every export and render baseline on any branch —
+// v141 is the highest, v142 this branch's export). The control: aws 7af0fc6's
+// own build reproduced v141, 174 of 174. 26 of 174 move, every Year
+// Walkthrough screen, and word-diffed against 7af0fc6's own text
+// (RENDER_TEXT_DIR) each in exactly one word: riskpool_gamestate_v57 -> v58.
+// Every configuration plays scenario 7, whose seed is kept. No key added or removed.
+// v144: THE SAVE KEY v58 -> v59 (pr/market-fixed-admin-25), on aws 1fae189,
+// which reproduces v143 here 174 of 174. Word-diffed (RENDER_TEXT_DIR both
+// sides), 26 move — every Year Walkthrough, by one line each and one word: the
+// save key it shows, "riskpool_gamestate_v58" -> "riskpool_gamestate_v59".
+// With the key normalised all 26 are identical to the control. The fixed admin
+// at 25% is New-version market rooms only; no single-player figure moves. 148
+// match.
+// v145: THE SAVE KEY v59 -> v61 (pr/market-level-rescale; v60 is left for the
+// adverse-development ranges branch), on aws a7f4131, which reproduces v144 here
+// 174 of 174. Word-diffed (RENDER_TEXT_DIR both sides), 26 move — every Year
+// Walkthrough, by one line each and one word: the save key it shows,
+// "riskpool_gamestate_v59" -> "riskpool_gamestate_v61". With the key normalised
+// all 26 are identical to the control. The rescaled levels are New-version
+// market rooms only; no single-player figure moves. 148 match.
+// v146: THE ADVERSE DEVELOPMENT RANGES NARROWED (pr/development-ranges, merged
+// with aws bdf0ac1). The control: aws bdf0ac1's own build reproduced v145, 174
+// of 174. 26 of 174 move, every Year Walkthrough screen, and word-diffed
+// against bdf0ac1's own text (RENDER_TEXT_DIR) each in exactly one word:
+// riskpool_gamestate_v61 -> v62. The harness plays single player, which has
+// adverse development Off, so no figure moves; the host's setup screen, which
+// prints the ranges, is not among its screens. No key added or removed.
+// v148: THE PAID-IN CAPITAL IS ROUND (pr/round-paid-in-capital; v147 is the
+// export guard's). The control: aws 61fcf79's own build reproduced v146, 174 of
+// 174. 140 of 174 move, and word-diffed against 61fcf79's own text
+// (RENDER_TEXT_DIR) every one keeps its word count and moves only figures:
+// the header's surplus chip on all 140 (GL scenario 7: $20.92M -> $20.85M);
+// on the Annual Statement (26) Paid in Capital, Earned Surplus, Net Worth,
+// Investment Income, Net Operating Income, Invested Assets, the to-Surplus
+// ratios and Operating Ratio, and the Decisions index's surplus column; on the
+// Decisions screen (26) Surplus available; on the Introduction (16) the
+// opening surplus; on the Year Walkthrough (26) the investment income,
+// dividends, surplus and capital steps' figures and Year codes, and the
+// Version (riskpool_gamestate_v62 -> v63); Decision History, Rate Indication
+// and the header only the chip. No rate or premium figure moves; no key added
+// or removed.
+// v150: THE DECISION RESET (pr/decision-reset; v149 is this branch's export
+// baseline), on aws e885e77, which reproduces v148 here 174 of 174. Every round
+// opens on the reset — funding at Expected, no cover, 0% sliders, no dividend or
+// assessment, 20/75/5 — year 1 included, where it opened on the prior board's
+// 65% with $19M xs $1M and the 125/50 aggregate cover. Word-diffed
+// (RENDER_TEXT_DIR both sides), 93 move, 81 match:
+//   y0, Year Walkthrough (13): the save key alone, "riskpool_gamestate_v63" ->
+//     "riskpool_gamestate_v64".
+//   y0, Decisions (13): the reset itself — the new line "Every decision starts
+//     each year at the reset …", the funding label "(65%)" -> "Expected
+//     (~51%/~52%)" with no "Reset to Expected" button, the cover prices to $0.00,
+//     "Expected to surplus" +$1.1M-1.7M -> +$0.00M, and the year-1 rates lower
+//     (GL $4.41 -> $4.21; "vs last year" +1.6% -> -7.1%, +4.5% -> -5.3%,
+//     +11.8% -> +3.5%): year-1 rates drop from 2026's, as
+//     docs/HOW_THE_GAME_WORKS.md section 6 says.
+//   y2 (67: header 5, Introduction 5, Rate Indication 5, Decisions 13, Decision
+//     History 13, Annual Statement 13, Year Walkthrough 13): the two years each
+//     configuration plays are played on what the game opens on — the reset now —
+//     so the year-2 figures follow (surplus $27.24M -> $24.59M on GL, the
+//     combined ratio, the statement, the indication, the walkthrough's codes and
+//     its save key), Decision History's covers read "Full retention — no
+//     reinsurance", and Decisions carries the reset line.
+// Value identity holds, and the export guard moves by the save key alone
+// (export v149): both play their own decisions every year.
+// v152: THE SAVE KEY v65 -> v66 (pr/market-new-only), on aws f817793, which
+// reproduces v151 here 174 of 174. Word-diffed (RENDER_TEXT_DIR both sides), 26
+// move — every Year Walkthrough, by one line each and one word: the save key it
+// shows, "riskpool_gamestate_v65" -> "riskpool_gamestate_v66". With the key
+// normalised all 26 are identical to the control. The host's setup and Game
+// Setup screens that changed are not in this baseline (it plays single-player
+// configurations); market-new-version.cjs checks them. 148 match.
+// v156: THE MARKET SURVEY SECTION LOSES ITS TEAM NUMBER COLUMN
+// (pr/market-survey-order, from aws 6e602f8; numbered past every export and
+// render baseline on any branch — v154 is pr/statement-history-underwriting's).
+// The control: aws 6e602f8's own build reproduced v152, 174 of 174. 26 of 174
+// move, every one an Annual Statement screen, and word-diffed against
+// 6e602f8's own text (RENDER_TEXT_DIR) each in exactly two deletions: the
+// section's head "Team number" (the words "Team number Team Ripple…" now read
+// "Team Ripple…") and its one row's "—" number cell. The harness plays single
+// player — one row, so no order to change, and no Market Survey tab or year
+// selector. No key added or removed.
+// v158: THE MIXED POOL'S UNDERWRITING BY LINE (pr/statement-history-underwriting,
+// recaptured on top of aws 10bc419 — #121 and #122 — and numbered past aws's
+// v156; it replaces this branch's earlier v154, never on aws). The control:
+// aws 10bc419's own build reproduces v156 here 174 of 174. Word-diffed
+// (RENDER_TEXT_DIR both sides), 2 move — the three-line configuration's Annual
+// Statement, Pool view, at y0 and y2 (WC+GL+PR|Annual Statement|Pool). On each
+// the only words removed are the 33 "—" of the seven Underwriting rows; the 138
+// added are all the headings Workers' Compensation / General Liability /
+// Property, the seven row labels for the two further lines, and each line's
+// figures for the history and played years — no other word. Every line view and
+// every one- or two-line pool's screens match. 172 match.
+// v160: PROPERTY'S RATE PER $100,000 OF TIV (wip/property-rate-per-100k, on
+// aws 51addc7). Display only. The control: aws 51addc7's own build reproduces
+// v158 here 174 of 174. Word-diffed (RENDER_TEXT_DIR both sides), 40 move —
+// Rate Indication 10, Decisions 16, Annual Statement 14 — and every word moved
+// is one of:
+//   PROPERTY'S RATES (every figure moved, each removed and added in pairs): the engine's
+//     per-$100 figure x 1,000, to the cent — the Rate Indication's Property
+//     card, the Decisions page's new-rate panel and "from $..." beneath "vs last
+//     year", the statement's Current Rate.
+//   THE UNIT NAMED: "Rates and pure premiums per $100" / "per $100,000 of TIV"
+//     under each Rate Indication card (16 — every line, the cards sitting side
+//     by side); the new-rate panel's unit heading ("per $100" on WC and GL,
+//     "per $100,000 of TIV" on Property); "per $100,000 of TIV" after the
+//     Property statement's Current Rate; the Market Survey section's "Rate (per
+//     $100,000 of TIV)" head on Property and each line's unit after its rate on
+//     the Pool ("WC $4.00 per $100 (+0.3%)") — why the WC and GL games' Pool
+//     statements move.
+//   THE STATEMENT'S UNITS LINE: "rates per $100 of exposure." becomes "rates
+//     per $100,000 of TIV." on a Property statement and a Property-only pool, and
+//     "rates per $100 of exposure, Property's per $100,000 of TIV." on a mixed
+//     pool (8).
+// No percentage, no dollar amount, no exposure and no other word moves. 134 match.
+// v162: THE SAVE KEY v66 -> v67 (pr/residual-market; numbered past every export
+// and render baseline on any branch — export v161 is this branch's). The
+// control: aws fc2e23f's own build reproduces v160 here 174 of 174. Word-diffed
+// (RENDER_TEXT_DIR both sides), 26 move — every Year Walkthrough, by exactly one
+// word each: the save key it shows, "riskpool_gamestate_v66" ->
+// "riskpool_gamestate_v67". The market model is a hosted room option; this
+// baseline plays single-player configurations, so nothing else can move, and
+// nothing does. The setup option and a Residual market room's screens are
+// residual-market.cjs's. 148 match.
+  ?? path.join(__dirname, '../../baselines/RENDER_IDENTITY_v162.json');
 const WRITE = process.argv.includes('--write');
 const BASE_URL = process.env.RENDER_URL ?? 'http://127.0.0.1:4173';
 // The image ships chromium 1194; a newer `playwright` expects its own build and

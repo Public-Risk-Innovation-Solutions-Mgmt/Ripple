@@ -31,6 +31,7 @@
 //                   session player does not write the save at all.
 // ============================================================================
 
+import { marketModelOf, setScreenMarketModel } from '../utils/marketModel';
 import React from 'react';
 import { Layers, HardHat, Scale, Building2, ChevronRight } from 'lucide-react';
 
@@ -60,6 +61,7 @@ import { lockSummary } from '../utils/lockSummary';
 import { walkthroughHeader, walkthroughSheetRows } from '../utils/yearWalkthrough';
 import ResultSpreadsheetPage from '../pages/ResultSpreadsheetPage';
 import ResultsStatementPage from '../pages/ResultsStatementPage';
+import type { MarketSurveyStandings } from '../utils/statementMarketSurvey';
 import IntroductionPage from '../pages/IntroductionPage';
 import DepartmentsPage from '../pages/DepartmentsPage';
 import InvestmentsPage from '../pages/InvestmentsPage';
@@ -131,6 +133,8 @@ export interface GameShellProps {
    * shows no market share anywhere.
    */
   roomMarketShare?: TeamMarketShareOfYear | null;
+  /** A hosted team's number, for the top bar's "Team N | name" (Header.teamNumber). */
+  teamNumber?: number;
   /**
    * Whether the Year Walkthrough — on screen and in the Results download — may
    * show the scenario's fixed seed. ⚠ TEST PLAYER ONLY: single player and a
@@ -143,12 +147,19 @@ export interface GameShellProps {
    */
   marketSurvey?: React.ReactNode;
   /**
+   * A hosted session's standings for the Annual Statement's Market Survey
+   * section — the same RoomView.standings the Market Survey tab reads, with the
+   * viewing team. Absent in single player and Test player, whose section shows
+   * the player's own pool.
+   */
+  statementStandings?: MarketSurveyStandings;
+  /**
    * ⚠ A FIRST SLICE, NOT THE FINISHED RULE — per-tab "has this tab had
    * activity", driving the Decisions sub-menu's "n of N" badge, keyed by
    * LineView so Pool ('pool') and each line share one map. Today a caller
    * sets a line from one signal (its reinsurance choice differing from
-   * carry-forward) and Pool from one of its own (investment allocation
-   * differing from carry-forward); more can OR into either side later.
+   * the round's start) and Pool from one of its own (investment allocation
+   * differing from the round's start); more can OR into either side later.
    * `undefined` (the default) renders no badge at all, which is what a
    * caller that has not wired this up yet — solo, today — gets.
    */
@@ -156,7 +167,7 @@ export interface GameShellProps {
   /**
    * ⚠ A SEPARATE SIGNAL FROM lineActivity, NOT A DUPLICATE OF IT — clicking
    * Next (TabNav's onNext) means "I reviewed this tab," independent of
-   * whether anything on it actually changed from carry-forward. Called with
+   * whether anything on it actually changed from the round's start. Called with
    * the tab being LEFT. Absent: Next behaves as a plain step, same as before
    * this existed.
    */
@@ -167,9 +178,13 @@ export default function GameShell({
   gameState, startingFinancials, initialMembers, currentDecisions, onDecisionsChange,
   activeTab, onSelectTab, lineView, onSelectLineView,
   onAdvanceYear, canAdvance, advanceLabel, onNewGame,
-  setupPage, loanPrompt, banner, decisionsDisabled, statusStrip, multiplayer, roomMarketShare, showSeed, marketSurvey,
+  setupPage, loanPrompt, banner, decisionsDisabled, statusStrip, multiplayer, roomMarketShare, teamNumber, showSeed, marketSurvey, statementStandings,
   lineActivity, onLineReviewed,
 }: GameShellProps) {
+  // THE SCREENS PRICE AND TREND AS THIS GAME DOES (pr/residual-market; utils/marketModel): set before any
+  // panel below renders, from the one game this browser shows. Standard for every game but a Residual market
+  // room's, so single player and Test player read exactly what they always did.
+  setScreenMarketModel(gameState ? marketModelOf(gameState) : 'standard');
   const isStarted = gameState?.isStarted ?? false;
   const activeLines = gameState?.setup.activeLines ?? [];
   // The sub-menu's "n of N" badge — Pool plus each active line.
@@ -235,7 +250,7 @@ export default function GameShell({
   const shownTab: TabId = activeTab === 'setup' || !hidden(activeTab) ? activeTab : (tabs[0]?.id ?? activeTab);
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-gray-50 game-content-top">
       {banner}
       <Header
         gameState={known}
@@ -249,6 +264,7 @@ export default function GameShell({
         // line is being decided, shows that line's. The bar names which it shows.
         lineView={shownTab === 'decisions' ? lineView : 'pool'}
         roomMarketShare={roomMarketShare}
+        teamNumber={teamNumber}
       />
 
       {isStarted && (
@@ -256,6 +272,8 @@ export default function GameShell({
           tabs={tabs}
           activeTab={shownTab}
           onSelect={onSelectTab}
+          topClass="game-tabs-top"
+          heightVar="--game-tabs-h"
         />
       )}
 
@@ -268,7 +286,7 @@ export default function GameShell({
           activeTab={lineView}
           onSelect={onSelectLineView}
           onNext={onLineReviewed}
-          stickyTop={108}
+          topClass="game-line-tabs-top"
           zIndex={20}
           showArrows
           trailing={lineActivity && (
@@ -341,7 +359,7 @@ export default function GameShell({
         )}
 
         {shownTab === 'statement' && known && (
-          <ResultsStatementPage gameState={known} lineView={lineView} />
+          <ResultsStatementPage gameState={known} lineView={lineView} standings={statementStandings} />
         )}
 
         {shownTab === 'decisions' && gameState && (

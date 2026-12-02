@@ -39,12 +39,25 @@
 //   4. Each team's book after the moves, its book risk (the risk mass over the
 //      book; the dropped members are left for the engine, which drops them and
 //      applies today's relief), and the share of that book the engine drops.
+//
+// MARKET VERSION (pr/market-new-version): the host's Current / New. Current (and
+// every input without a version) runs exactly the values named above. New reads
+// MARKET_NEW_BY_SCALE[scale][level] instead (scale 2 = MARKET_NEW for rooms
+// created from pr/market-level-rescale on; 1 = the table rooms created before
+// it keep) — its own k, leaver cap and fade, and the buckets
+// widened in log space (widenedBuckets), which carry the leavers' tilt and the
+// outside supply's draw — and the members a team TAKES IN (price leavers and
+// outside members) arrive at a fixed quality, 0.95 — slightly better than
+// average (MARKET_NEW_INTAKE_QUALITY,
+// pr/market-new-intake); the leavers still leave their team at their drawn
+// quality. marketParams() is the one place the choice is made.
 // ============================================================================
 
 import {
   MARKET_BOOK_RISK_FADE, MARKET_BUCKET_BASE_MIX, MARKET_BUCKETS_RAW, MARKET_COUNT_SPREAD, MARKET_FULL_SKEW_GAP,
   MARKET_FULL_SKEW_MEAN, MARKET_K, MARKET_LEAVER_CAP, MARKET_MEMBERS_PER_BOOK, MARKET_MIN_GAP, MARKET_OUTSIDE_SUPPLY,
-  MARKET_OUTSIDE_TAPER, MARKET_RIVAL_SCALE, NON_RENEWAL_LOSS_RELIEF, type MarketLevel,
+  MARKET_NEW_BY_SCALE, MARKET_NEW_INTAKE_QUALITY, MARKET_OUTSIDE_TAPER, MARKET_RIVAL_SCALE, NON_RENEWAL_LOSS_RELIEF, RESIDUAL_MARKET, type MarketLevel, type MarketNewScale, type MarketVersion,
+  type PerLine,
 } from '../../data/pricingParameters';
 import type { CoverageLine } from '../../types/simulation';
 
@@ -57,10 +70,58 @@ const RAW_MEAN = MARKET_BUCKETS_RAW.reduce((a, r, i) => a + r * MARKET_BUCKET_BA
 export const MARKET_BUCKETS: readonly number[] = MARKET_BUCKETS_RAW.map(r => r / RAW_MEAN);
 const BASE: readonly number[] = MARKET_BUCKET_BASE_MIX;
 
-const meanOf = (mix: readonly number[]) => mix.reduce((a, p, i) => a + p * MARKET_BUCKETS[i], 0);
+/**
+ * THE NEW VERSION'S BUCKETS: widened in log space, each (raw ÷ 1.02)^m, renormalised so the even mix still
+ * averages exactly 1.00 (m = the level's bucketPower in MARKET_NEW_BY_SCALE). The Current version keeps MARKET_BUCKETS.
+ */
+export function widenedBuckets(m: number): readonly number[] {
+  const pow = MARKET_BUCKETS_RAW.map(r => Math.pow(r / RAW_MEAN, m));
+  const mean = pow.reduce((a, r, i) => a + r * MARKET_BUCKET_BASE_MIX[i], 0);
+  return pow.map(r => r / mean);
+}
+
+/** Everything the step reads that the market version changes. */
+export interface MarketParams {
+  readonly k: PerLine<number>;
+  readonly buckets: readonly number[];
+  readonly fullSkewMean: number;
+  readonly leaverCap: number;
+  readonly bookRiskFade: number;
+  /**
+   * The quality the members a team takes in (price leavers and outside members) arrive at — New:
+   * MARKET_NEW_INTAKE_QUALITY (0.95) — or null: they carry the quality they were drawn at (Current).
+   */
+  readonly intakeQuality: number | null;
+}
+// One fixed array per bucket power, so the θ cache (keyed by the array) is shared across levels and scales.
+const NEW_BUCKETS = new Map<number, readonly number[]>();
+const newBuckets = (m: number) => {
+  let b = NEW_BUCKETS.get(m);
+  if (b === undefined) { b = widenedBuckets(m); NEW_BUCKETS.set(m, b); }
+  return b;
+};
+/**
+ * The step's values for a level, version and New-version scale ('current' is the market as it was before the
+ * option; scale 1 is the New table a room created before the rescale plays, scale 2 MARKET_NEW).
+ */
+export function marketParams(level: Exclude<MarketLevel, 'off'>, version: MarketVersion = 'current', scale: MarketNewScale = 1): MarketParams {
+  if (version === 'new') {
+    const n = MARKET_NEW_BY_SCALE[scale][level];
+    return {
+      k: n.k, buckets: newBuckets(n.bucketPower), fullSkewMean: n.fullSkewMean, leaverCap: n.leaverCap, bookRiskFade: n.bookRiskFade,
+      intakeQuality: MARKET_NEW_INTAKE_QUALITY,
+    };
+  }
+  return {
+    k: MARKET_K[level], buckets: MARKET_BUCKETS, fullSkewMean: MARKET_FULL_SKEW_MEAN[level],
+    leaverCap: MARKET_LEAVER_CAP, bookRiskFade: MARKET_BOOK_RISK_FADE, intakeQuality: null,
+  };
+}
+
+const meanOf = (mix: readonly number[], buckets: readonly number[]) => mix.reduce((a, p, i) => a + p * buckets[i], 0);
 /** The even mix tilted by θ: p ∝ base × exp(−θ × risk) (θ > 0 favours the best, θ < 0 the worst). */
-const tilt = (theta: number): number[] => {
-  const w = BASE.map((p, i) => p * Math.exp(-theta * MARKET_BUCKETS[i]));
+const tilt = (theta: number, buckets: readonly number[]): number[] => {
+  const w = BASE.map((p, i) => p * Math.exp(-theta * buckets[i]));
   const t = w.reduce((a, b) => a + b, 0);
   return w.map(x => x / t);
 };
@@ -72,28 +133,35 @@ export const outsideWeight = (rate: number, average: number): number =>
   Math.max(0, Math.min(1, 1 - (rate / average - 1) / MARKET_OUTSIDE_TAPER));
 
 /** The θ whose tilted mix averages `target` (bisection; the mean falls as θ rises). */
-const solveTheta = (target: number): number => {
+const solveTheta = (target: number, buckets: readonly number[]): number => {
   let lo = -200, hi = 200;
   for (let it = 0; it < 200; it++) {
     const mid = (lo + hi) / 2;
-    if (meanOf(tilt(mid)) > target) lo = mid; else hi = mid;
+    if (meanOf(tilt(mid, buckets), buckets) > target) lo = mid; else hi = mid;
   }
   return (lo + hi) / 2;
 };
-const THETA_CACHE = new Map<number, number>();
-const thetaFor = (target: number) => {
-  let t = THETA_CACHE.get(target);
-  if (t === undefined) { t = solveTheta(target); THETA_CACHE.set(target, t); }
+// One cache per bucket set (the arrays above are fixed, so identity is the key).
+const THETA_CACHE = new Map<readonly number[], Map<number, number>>();
+const thetaFor = (target: number, buckets: readonly number[]) => {
+  let c = THETA_CACHE.get(buckets);
+  if (c === undefined) { c = new Map(); THETA_CACHE.set(buckets, c); }
+  let t = c.get(target);
+  if (t === undefined) { t = solveTheta(target, buckets); c.set(target, t); }
   return t;
 };
 /** Price-leavers' mix at a pair gap: none of the tilt at 1%, the level's full skew at 10%+. */
-export function leaverMix(level: Exclude<MarketLevel, 'off'>, gap: number): number[] {
+export function leaverMix(level: Exclude<MarketLevel, 'off'>, gap: number, version: MarketVersion = 'current', scale: MarketNewScale = 1): number[] {
+  const p = marketParams(level, version, scale);
   const share = Math.min(1, Math.max(0, (gap - MARKET_MIN_GAP) / (MARKET_FULL_SKEW_GAP - MARKET_MIN_GAP)));
-  return tilt(thetaFor(MARKET_FULL_SKEW_MEAN[level]) * share);
+  return tilt(thetaFor(p.fullSkewMean, p.buckets) * share, p.buckets);
 }
-/** Non-renewed members' mix: tilted to the worst, mean 1.5 − ½ × the share dropped (today's relief, ½). */
-export function droppedMix(share: number): number[] {
-  return tilt(thetaFor(1 + NON_RENEWAL_LOSS_RELIEF - NON_RENEWAL_LOSS_RELIEF * share));
+/**
+ * Non-renewed members' mix: tilted to the worst, mean 1.5 − ½ × the share dropped (today's relief, ½), on the
+ * Current buckets or, given them, the New version's widened ones.
+ */
+export function droppedMix(share: number, buckets: readonly number[] = MARKET_BUCKETS): number[] {
+  return tilt(thetaFor(1 + NON_RENEWAL_LOSS_RELIEF - NON_RENEWAL_LOSS_RELIEF * share, buckets), buckets);
 }
 export const evenMix = (): number[] => [...BASE];
 
@@ -157,6 +225,13 @@ export interface MarketTeamInput {
 
 export interface MarketStepInput {
   readonly level: Exclude<MarketLevel, 'off'>;
+  /** The host's market version; absent (an older room, or Current) plays Current. */
+  readonly version?: MarketVersion;
+  /**
+   * The New version's level table (pr/market-level-rescale): 2 for a room created from the rescale on; absent —
+   * every room created before it — plays scale 1, the table it started with.
+   */
+  readonly scale?: MarketNewScale;
   /** The room's seed key (the server uses the room's code and scenario). */
   readonly seed: string;
   readonly year: number;
@@ -164,6 +239,21 @@ export interface MarketStepInput {
   readonly teams: readonly MarketTeamInput[];
   /** Exposure of last year's non-renewed members nobody took, per line (refilled as outside supply). */
   readonly untakenDroppedLastYear: Partial<Record<CoverageLine, number>>;
+  /** The room's market model (pr/residual-market): 'residual' plays the Residual market (RESIDUAL_MARKET); absent plays Standard. */
+  readonly model?: 'residual';
+  /** A Residual market room: last year's residual market at its end, and the members withdrawn last year, per line. */
+  readonly rmLastYear?: Partial<Record<CoverageLine, number>>;
+  readonly withdrawnLastYear?: Partial<Record<CoverageLine, number>>;
+}
+
+/** One year of a line's residual market (contract ResidualMarketYear): end = start + inWithdrawn + inSecondExit − drawn + inDropped. */
+export interface ResidualMarketYear {
+  readonly start: number;
+  readonly inWithdrawn: number;
+  readonly inSecondExit: number;
+  readonly drawn: number;
+  readonly inDropped: number;
+  readonly end: number;
 }
 
 /** What one team's game reads for one line of the year, and what its screens show. */
@@ -196,6 +286,11 @@ export interface MarketTeamLineResult {
   readonly bookRisk: number;
   /** The share of `bookAfter` the engine drops as this year's non-renewal (keeps today's relief). */
   readonly engineNonRenewal: number;
+  /**
+   * A Residual market room only: the share of the start-of-year book lost through the second exit (inside
+   * `leftShare` and `outExposure`). In such a room `inOutside` is what the team took from the residual market.
+   */
+  readonly secondExitShare?: number;
 }
 
 export interface MarketStepResult {
@@ -204,6 +299,8 @@ export interface MarketStepResult {
   readonly teams: Readonly<Record<string, Partial<Record<CoverageLine, MarketTeamLineResult>>>>;
   /** Exposure of this year's non-renewed members nobody took, per line — next year's refill. */
   readonly untakenDropped: Partial<Record<CoverageLine, number>>;
+  /** A Residual market room's residual market, per line. */
+  readonly rm?: Partial<Record<CoverageLine, ResidualMarketYear>>;
 }
 
 // ---------------------------------------------------------------------------
@@ -216,25 +313,39 @@ export function runMarketStep(input: MarketStepInput): MarketStepResult {
   const out: Record<string, Partial<Record<CoverageLine, MarketTeamLineResult>>> = {};
   for (const t of input.teams) out[t.key] = {};
   const untaken: Partial<Record<CoverageLine, number>> = {};
+  const rm: Partial<Record<CoverageLine, ResidualMarketYear>> = {};
   for (const line of input.lines) {
     const writers = input.teams.map((t, i) => ({ i, t, x: t.lines[line] })).filter(w => w.x && w.x.book > 0);
     if (writers.length === 0) continue;
     const res = runLine(input, line, writers.map(w => ({ key: w.t.key, x: w.x! })));
     for (const [key, r] of Object.entries(res.teams)) out[key][line] = r;
     untaken[line] = res.untaken;
+    if (res.rm) rm[line] = res.rm;
   }
-  return { year: input.year, teams: out, untakenDropped: untaken };
+  return { year: input.year, teams: out, untakenDropped: untaken, ...(input.model === 'residual' ? { rm } : {}) };
 }
 
 function runLine(input: MarketStepInput, line: CoverageLine,
-  ts: { key: string; x: MarketTeamLineInput }[]): { teams: Record<string, MarketTeamLineResult>; untaken: number } {
+  ts: { key: string; x: MarketTeamLineInput }[]): { teams: Record<string, MarketTeamLineResult>; untaken: number; rm?: ResidualMarketYear } {
   const { level, seed, year } = input;
+  const version: MarketVersion = input.version ?? 'current';
+  const scale: MarketNewScale = input.scale ?? 1;
+  const P = marketParams(level, version, scale);
+  const BUCKETS = P.buckets;
   const N = ts.length;
-  const k = MARKET_K[level][line];
+  const k = P.k[line];
   const r = ts.map(t => t.x.rate);
-  const E = ts.map(t => t.x.book);
+  // A RESIDUAL MARKET ROOM (pr/residual-market): every book grows from its own members by the line's exposure
+  // trend at the start of the year (the engine grows it alike, bookUnderwriting moveBook), and last year's residual
+  // market — grown alike — takes in the members withdrawn last year. Standard: none of this.
+  const residual = input.model === 'residual';
+  const grow = residual ? 1 + RESIDUAL_MARKET.exposureTrend[line] : 1;
+  const E = ts.map(t => t.x.book * grow);
+  const rmStart = residual ? Math.max(0, input.rmLastYear?.[line] ?? 0) * grow : 0;
+  const rmWithdrawn = residual ? Math.max(0, input.withdrawnLastYear?.[line] ?? 0) : 0;
+  let rm = rmStart + rmWithdrawn;
   // 0. fade
-  const B = ts.map(t => 1 + (t.x.bookRisk - 1) * (1 - MARKET_BOOK_RISK_FADE));
+  const B = ts.map(t => 1 + (t.x.bookRisk - 1) * (1 - P.bookRiskFade));
   const avg = r.reduce((a, b) => a + b, 0) / N;
   const keyOf = (i: number) => ts[i].key;
   const pull = (i: number, j: number) => {
@@ -260,14 +371,14 @@ function runLine(input: MarketStepInput, line: CoverageLine,
       const sum = fl.reduce((a, b) => a + b, 0);
       if (sum <= 0) continue;
       const mult = 1 + MARKET_COUNT_SPREAD * (2 * seededRandom(`${seed}|n|${keyOf(i)}|${line}|${year}`)() - 1);
-      const frac = Math.min(MARKET_LEAVER_CAP, sum * MARKET_RIVAL_SCALE / (N - 1) * mult);
+      const frac = Math.min(P.leaverCap, sum * MARKET_RIVAL_SCALE / (N - 1) * mult);
       const n = Math.max(1, Math.round(frac * MARKET_MEMBERS_PER_BOOK));
       const e = (frac * E[i]) / n;
       const rnd = seededRandom(`${seed}|${keyOf(i)}|${line}|${year}`);
       const cnt = apportion(n, fl, rnd);
       fl.forEach((_, j) => {
         for (let m = 0; m < cnt[j]; m++) {
-          pool.push({ src: i, e, risk: B[i] * MARKET_BUCKETS[pick(leaverMix(level, r[i] / r[j] - 1), rnd())], to: -1 });
+          pool.push({ src: i, e, risk: B[i] * BUCKETS[pick(leaverMix(level, r[i] / r[j] - 1, version, scale), rnd())], to: -1 });
         }
       });
       willing[i] = frac;
@@ -299,20 +410,46 @@ function runLine(input: MarketStepInput, line: CoverageLine,
   for (const m of pool) {
     if (m.to < 0) continue;
     outE[m.src] += m.e; outM[m.src] += m.e * m.risk; outN[m.src]++;
-    inGood[m.to] += m.e; inGoodM[m.to] += m.e * m.risk;
+    // The leaver leaves at its drawn quality (outM above); the team taking it in gets it at MARKET_NEW_INTAKE_QUALITY (0.95) in New.
+    inGood[m.to] += m.e; inGoodM[m.to] += m.e * (P.intakeQuality ?? m.risk);
   }
 
-  // 3b. OUTSIDE SUPPLY — 2% of the room plus last year's untaken non-renewals, shared by the wide taper
+  // 3a'. A RESIDUAL MARKET ROOM'S SECOND EXIT. Unplaced pairwise leavers stay, as above. A team priced more than
+  // RESIDUAL_MARKET.secondExit.threshold above the room's average rate also loses min(cap, k × (gap − threshold)²)
+  // of its start-of-year book to the residual market, drawn as whole members at the leaver quality for its gap
+  // (leaverMix), so its book worsens as with pairwise leavers. Nothing for a team at or under the threshold.
+  const secondExit = Array(N).fill(0) as number[];
+  let inSecondExit = 0;
+  if (residual) {
+    const X = RESIDUAL_MARKET.secondExit;
+    for (let i = 0; i < N; i++) {
+      const g = r[i] / avg - 1;
+      if (g <= X.threshold) continue;
+      const frac = Math.min(X.cap, X.k * (g - X.threshold) ** 2);
+      const n = Math.max(1, Math.round(frac * MARKET_MEMBERS_PER_BOOK));
+      const e = (frac * E[i]) / n;
+      const rnd = seededRandom(`${seed}|exit|${keyOf(i)}|${line}|${year}`);
+      const mix = leaverMix(level, g, version, scale);
+      for (let q = 0; q < n; q++) { outE[i] += e; outM[i] += e * B[i] * BUCKETS[pick(mix, rnd())]; outN[i]++; }
+      secondExit[i] = frac;
+      inSecondExit += frac * E[i];
+    }
+    rm += inSecondExit;
+  }
+
+  // 3b. OUTSIDE SUPPLY — 2% of the room plus last year's untaken non-renewals, shared by the wide taper. In a
+  // Residual market room there is none: the residual market takes its place, shared the same way, after the rival
+  // leavers, its members arriving at RESIDUAL_MARKET.rmRisk.
   const room = E.reduce((a, b) => a + b, 0);
   const unit = room / N / MARKET_MEMBERS_PER_BOOK;
-  const supply = MARKET_OUTSIDE_SUPPLY * room + Math.max(0, input.untakenDroppedLastYear[line] ?? 0);
+  const supply = residual ? rm : MARKET_OUTSIDE_SUPPLY * room + Math.max(0, input.untakenDroppedLastYear[line] ?? 0);
   const nOut = Math.round(supply / unit);
   if (nOut > 0) {
     // The year's newcomers, drawn at the even mix; every team's share carries their average risk (the same mix).
     const rnd = seededRandom(`${seed}|outside|${line}|${year}`);
     let drawn = 0;
-    for (let q = 0; q < nOut; q++) drawn += MARKET_BUCKETS[pick(BASE, rnd())];
-    const sameMix = drawn / nOut;
+    if (!residual) for (let q = 0; q < nOut; q++) drawn += BUCKETS[pick(BASE, rnd())];
+    const sameMix = residual ? RESIDUAL_MARKET.rmRisk : drawn / nOut;
     const weight = r.map(x => outsideWeight(x, avg));
     const got = Array(N).fill(0) as number[];
     let left = supply;
@@ -332,7 +469,8 @@ function runLine(input: MarketStepInput, line: CoverageLine,
     }
     for (let j = 0; j < N; j++) {
       if (got[j] <= 0) continue;
-      rem[j] -= got[j]; inOut[j] += got[j]; inOutM[j] += got[j] * sameMix;
+      rem[j] -= got[j]; inOut[j] += got[j]; inOutM[j] += got[j] * (residual ? RESIDUAL_MARKET.rmRisk : (P.intakeQuality ?? sameMix));
+      if (residual) rm -= got[j];
     }
   }
 
@@ -371,7 +509,14 @@ function runLine(input: MarketStepInput, line: CoverageLine,
       bookAfter,
       bookRisk: bookAfter > 0 ? mass / bookAfter : 1,
       engineNonRenewal: bookAfter > 0 ? dropped[i] / bookAfter : 0,
+      ...(residual ? { secondExitShare: secondExit[i] } : {}),
     };
   }
-  return { teams, untaken };
+  if (!residual) return { teams, untaken };
+  // The residual market's year: this year's non-renewed members go into it, not to next year's outside supply.
+  const drawnOut = rmStart + rmWithdrawn + inSecondExit - rm;
+  return {
+    teams, untaken: 0,
+    rm: { start: rmStart, inWithdrawn: rmWithdrawn, inSecondExit, drawn: drawnOut, inDropped: untaken, end: rm + untaken },
+  };
 }

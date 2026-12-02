@@ -1,8 +1,9 @@
 // THE ROOM MARKET SHARE — a hosted room of three teams, three years.
 //
 // In a hosted game a team's market share is its share of the ROOM: per line,
-// its exposure over every team's exposure on the line; on the pool, its premium
-// over the room's (RoomMarketShares, contract.ts). Each team plays different
+// its exposure over every team's exposure on the line; on the pool, the simple
+// average of its line shares (RoomMarketShares, contract.ts; it was the team's
+// premium over the room's until pr/pool-share-average). Each team plays different
 // underwriting (Harbour Mutual at the defaults, Cedar Valley not renewing 10%
 // of its book, Tri-County adding 10% new members, on every line — the most each
 // slider allows since the sliders widened to 0-10%; 5% before). Checked:
@@ -113,8 +114,8 @@ async function hostShares(host) {
     // can be the opening books' or a year a locked team has not yet posted past.
     // The figure is read without it; the label is recorded beside it.
     for (const t of TEAMS) {
-      // TEAM NUMBERS: the share's row carries the team's number before its name.
-      (out.numbers ??= {})[`${v}|${t}`] = (await host.textContent(`[data-testid="number-${t}"]`)).trim();
+      // THE NAME ALONE (pr/market-survey-order): the share's row carries no "Team N" cell.
+      (out.numbers ??= {})[`${v}|${t}`] = await host.$(`[data-testid="number-${t}"]`) === null ? null : 'present';
       const text = (await host.textContent(`[data-testid="share-${t}"]`)).trim();
       out[v][t] = text.replace(/\s*\(\d{4}\)$/, '');
       (out.labels ??= {})[`${v}|${t}`] = (/\((\d{4})\)$/.exec(text) ?? [])[1] ?? null;
@@ -132,16 +133,18 @@ function expectedShares(rec, year) {
     const use = year === 0 ? 0 : (t.decisionsByYear[String(year)] !== undefined ? year : Math.max(...keys));
     fig[t.name] = t.resultsByYear[String(use)];
   }
-  const tot = { pool: 0 };
+  const tot = {};
   for (const l of LINES) tot[l] = 0;
   for (const s of Object.values(fig)) {
-    tot.pool += s.pool.poolPremium;
     for (const l of LINES) tot[l] += s.byLine[l].activeExposure;
   }
   const out = {};
   for (const [n, s] of Object.entries(fig)) {
-    out[n] = { pool: s.pool.poolPremium / tot.pool };
+    out[n] = {};
     for (const l of LINES) out[n][l] = s.byLine[l].activeExposure / tot[l];
+    // THE POOL: the simple average of the team's line shares, over the room's lines
+    // (pr/pool-share-average) — no longer its share of the room's premium.
+    out[n].pool = LINES.reduce((a, l) => a + out[n][l], 0) / LINES.length;
   }
   return out;
 }
@@ -260,10 +263,10 @@ function expectedShares(rec, year) {
     // are the shares — the same year, so no share names a year of its own.
     const hs0 = await hostShares(host);
     const lab0 = hs0.labels;
-    // The teams joined in TEAMS' order, so Team 1, 2, 3 — on every view's share row.
-    ok(['pool', ...LINES].every(v => TEAMS.every((t, i) => hs0.numbers[`${v}|${t}`] === `Team ${i + 1}`)),
-      'every view: each team\'s market share sits on the row with its number, Team 1 the first to join',
-      TEAMS.map((t, i) => `${hs0.numbers[`pool|${t}`]} | ${t}`).join(', '));
+    // The Teams table shows the name alone (pr/market-survey-order): no number cell on any view's share row.
+    ok(['pool', ...LINES].every(v => TEAMS.every(t => hs0.numbers[`${v}|${t}`] === null)),
+      'every view: each team\'s market share sits on its named row, with no Team number cell',
+      TEAMS.map(t => `${t}: ${hs0.numbers[`pool|${t}`] ?? 'no number'}`).join(', '));
     ok(Object.values(lab0).length > 0 && Object.values(lab0).every(y => y === null),
       `before year 1 the shares are the heading's year, the opening's 2026, and name no other (${[...new Set(Object.values(lab0))].join(', ')})`);
     // ⚠ NO PLAYER SEES ANOTHER TEAM'S FIGURES. The wire redaction is the contract

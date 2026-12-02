@@ -574,7 +574,8 @@ export interface AttritionalCoverRecord {
   expectedAttritional: number;
   attachment: number;
   limit: number;
-  /** What the cover cost: its expected recovery x its load. In reinsuranceCost. */
+  /** What the cover cost: its expected recovery x its load x the cover price factor in a played year
+   *  (COVER_PRICE_FACTOR). In reinsuranceCost. */
   price: number;
   /** The expected recovery at the shock assumptions' odds (the price before load). */
   expectedRecovery: number;
@@ -674,6 +675,23 @@ export interface GameSetupSettings {
    */
   marketByYear?: Record<string, Partial<Record<CoverageLine, MarketLineInput>>>;
   /**
+   * THE ROOM'S MARKET VERSION (pr/market-new-version): 'new' in a hosted room
+   * the host set to the New market; absent everywhere else (Current rooms,
+   * rooms from before the option, single player, Test player). With it, every
+   * year that carries a market result (marketByYear) books half of the line's
+   * admin fixed (MARKET_NEW_FIXED_ADMIN; simulationEngine processLineYear).
+   */
+  marketVersion?: 'new';
+  /**
+   * THE ROOM'S MARKET MODEL (pr/residual-market): 'residual' in a hosted room
+   * the host set to Residual market, with the market on; absent everywhere else
+   * (Standard rooms, rooms from before the option, single player, Test player).
+   * With it the game's books grow by the exposure trend, its losses trend at
+   * the Residual market's per-unit trend, in play and in the pre-game
+   * (RESIDUAL_MARKET; utils/marketModel).
+   */
+  marketModel?: 'residual';
+  /**
    * THE SHOCK SWITCH, PINNED AS IT STOOD AT SETUP (wip/mid-game-edits): read by
    * gameShocksOn in place of "is the schedule non-empty", so adding a shock to a
    * game set up without any — or removing the last — cannot flip pricing for
@@ -682,7 +700,7 @@ export interface GameSetupSettings {
    */
   shocksOn?: boolean;
   /** A Test player game's change history (utils/gameEdits.ts GameEdit). Absent until it is edited. */
-  gameEdits?: { at: number; by: string; yearNumber: number; kind: 'shock-added' | 'shock-removed' | 'development' | 'start'; shockId?: string; line?: CoverageLine; from?: 'Low' | 'Mid' | 'High' | 'Off'; to?: 'Low' | 'Mid' | 'High' | 'Off'; levels?: Partial<Record<CoverageLine, 'Low' | 'Mid' | 'High' | 'Off'>> }[];
+  gameEdits?: { at: number; by: string; yearNumber: number; kind: 'shock-added' | 'shock-removed' | 'development' | 'start' | 'team-renamed'; shockId?: string; line?: CoverageLine; from?: 'Low' | 'Mid' | 'High' | 'Off'; to?: 'Low' | 'Mid' | 'High' | 'Off'; levels?: Partial<Record<CoverageLine, 'Low' | 'Mid' | 'High' | 'Off'>>; teamNumber?: number; fromName?: string; toName?: string }[];
   /**
    * A TEST PLAYER GAME (the host's setup played solo). Read by the display
    * alone — the Year Walkthrough shows the scenario's fixed seed in a Test
@@ -2424,6 +2442,13 @@ export interface LinePoolState {
    * the pre-game ends; absent on a save from before it, read as no exposure term.
    */
   shockCostBaseExposure?: number;
+  /**
+   * THE FIXED ADMIN'S BASE (pr/market-new-version): the line's year-1 admin
+   * dollars (the admin charged, before the overrun), set in year 1 of a
+   * New-version room with the market on and carried forward. Absent everywhere
+   * else; nothing reads it then.
+   */
+  fixedAdminBase?: number;
   netUnpaidReserve: number;    // unpaid loss reserve, net of reinsurance
   surplus: number;
   investedAssets: number;      // this line's own segregated investment portfolio (Stage 2.9),

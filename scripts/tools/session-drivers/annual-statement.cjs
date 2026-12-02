@@ -17,11 +17,16 @@
 //     blank, and the columns are the statement's own.
 //   - A line's view shows that line's decisions alone; the Pool view the asset
 //     mix and each line's.
-//   - THE INDEX: one link per section, in order, Decisions last; each click
+//   - THE INDEX: one link per section, in order — the Market Survey just
+//     before Decisions (pr/statement-market-survey), Decisions last; each click
 //     brings its section's top to just under the app's bars (and the index),
 //     marks that link current, and the index stays where it is while the page
 //     scrolls. At the bottom, Decisions is the one marked. On a phone-width
 //     screen the same, with the page not scrolling sideways.
+//
+// THE MARKET SURVEY SECTION (pr/market-survey-order), in every mode: its heads
+// open on "Team" with no "Team number" column, and its rows run by Ripple
+// Ranking, 1st at the top, ties by name (CONTROL: rows out of order refused).
 //
 // ⚠ AND IT CAN FAIL: Non-Renewal is moved every year, so a column one year off
 // fails the record check; a section the index skips, or a link that lands
@@ -37,9 +42,9 @@ const ok = (cond, label, detail = '') => {
   console.log(`  ${cond ? 'ok  ' : 'FAIL'}  ${label}${detail ? `  — ${detail}` : ''}`);
 };
 
-const SECTIONS = ['statement-operating', 'statement-balance', 'statement-underwriting', 'statement-contributions', 'statement-program', 'statement-reinsurance', 'statement-decisions'];
+const SECTIONS = ['statement-operating', 'statement-balance', 'statement-underwriting', 'statement-contributions', 'statement-program', 'statement-reinsurance', 'statement-market-survey', 'statement-decisions'];
 const TITLES = ['Net Income Statement For The Year', 'Balance Sheet at Year-End', 'Underwriting', 'Contributions To The Current Calendar Year - Net of Reinsurance',
-  'Program Year Totals - Net of Reinsurance', 'Reinsurance Information - Program Year Totals', 'Decisions'];
+  'Program Year Totals - Net of Reinsurance', 'Reinsurance Information - Program Year Totals', 'Market Survey', 'Decisions'];
 const FULL = { WC: "Workers' Compensation", GL: 'General Liability', Property: 'Property' };
 const AGG = { 'agg-110-50': '110% / 50%', 'agg-125-50': '125% / 50%', 'agg-150-50': '150% / 50%' };
 
@@ -109,8 +114,38 @@ async function openStatement(page, view = 'Pool') {
   await page.waitForTimeout(600);
 }
 
-/** Move a line's Non-Renewal one step right (the Decisions tab must be open). */
-async function bumpNonRenewal(page) {
+/**
+ * THE UNDERWRITING SECTION'S HISTORY COLUMNS (pr/statement-history-underwriting):
+ * on the Pool view of a pool writing Property beside WC or GL, the rows go line
+ * by line (Written Exposures … % Change Over Prior under each line's name), and
+ * every history column (program years before `start`) shows a figure — never
+ * "—". Returns the problems, and the WC Written Exposures cells for the record.
+ */
+async function underwritingHistory(page, lines, start) {
+  return page.evaluate(([ls, st]) => {
+    const out = [];
+    const head = [...document.querySelectorAll('[data-testid="statement-underwriting"] tr')].find(tr => /Program Year/.test(tr.textContent || ''));
+    const years = head ? [...head.children].slice(2, 7).map(c => Number((c.textContent || '').trim())) : [];
+    if (years.length !== 5) out.push(`no Underwriting header (${years.join(',')})`);
+    let wc = '';
+    for (const l of ls) for (const k of ['exposure', 'newBusiness', 'renewal', 'retained', 'rate']) {
+      const tr = document.querySelector(`tr[data-row-key="${k}@${l}"]`);
+      if (!tr) { out.push(`no ${k}@${l} row`); continue; }
+      const cells = [...tr.children].slice(2, 7).map(c => (c.textContent || '').trim());
+      cells.forEach((c, j) => { if (years[j] < st && (c === '—' || c === '')) out.push(`${k}@${l} ${years[j]}: "${c}"`); });
+      if (l === 'WC' && k === 'exposure') wc = cells.join(' | ');
+    }
+    return { out, wc };
+  }, [lines, start]);
+}
+
+/**
+ * Move a line's Non-Renewal `steps` steps right (the Decisions tab must be open).
+ * ⚠ FROM THE RESET EVERY YEAR (pr/decision-reset): each year opens at 0%, so year
+ * N moves it N steps to lock a different value each year — it used to move one
+ * step and lean on carry-forward to climb.
+ */
+async function bumpNonRenewal(page, steps = 1) {
   // Non-Renewal is a line's decision: on the first line's view.
   const first = page.getByRole('button', { name: /^(Workers' Compensation|General Liability|Property)$/ }).first();
   await first.click();
@@ -118,11 +153,35 @@ async function bumpNonRenewal(page) {
   const slider = page.locator('span', { hasText: /^Non-Renewal$/ }).first()
     .locator('xpath=ancestor::div[contains(@class,"flex-col")][1]').locator('input[type="range"]');
   await slider.focus();
-  await page.keyboard.press('ArrowRight');
+  for (let i = 0; i < steps; i++) await page.keyboard.press('ArrowRight');
   await page.waitForTimeout(200);
 }
 
 /** The index, at the page's current width: every link, each landing its section, the current marked, sticky. */
+// The statement's Market Survey section: heads, and each row's name and rank.
+const readSurvey = page => page.$eval('[data-testid="statement-market-survey"]', root => ({
+  heads: [...root.querySelectorAll('thead th')].map(h => h.textContent.trim()),
+  rows: [...root.querySelectorAll('[data-testid="statement-market-survey-rows"] tr')].map(r => {
+    const rank = r.querySelector('[data-testid^="statement-market-survey-ripple-"]')?.textContent.trim() ?? null;
+    return { name: r.children[0]?.textContent.trim(), rank: rank && /^\d+/.test(rank) ? parseInt(rank, 10) : null };
+  }),
+}));
+const surveyOrderProblems = rows => rows.slice(1).flatMap((b, i) => {
+  const a = rows[i];
+  if (a.rank === null && b.rank !== null) return [`${a.name} (unranked) above ${b.name}`];
+  if (a.rank !== null && b.rank !== null && a.rank > b.rank) return [`${a.name} (${a.rank}) above ${b.name} (${b.rank})`];
+  if (a.rank === b.rank && a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) > 0) return [`${a.name} before ${b.name} on a tie`];
+  return [];
+});
+async function surveyChecks(page, tag) {
+  const sv = await readSurvey(page);
+  ok(sv.heads[0] === 'Team' && sv.heads[1] === 'Ripple Ranking' && !sv.heads.includes('Team number') && sv.rows.length > 0 && sv.rows.every(r => !/^Team \d+$/.test(r.name)),
+    `${tag}: the Market Survey section opens on "Team", with no Team number column`, sv.heads.slice(0, 3).join(' | '));
+  const probs = surveyOrderProblems(sv.rows);
+  ok(probs.length === 0, `${tag}: the Market Survey's rows run by Ripple Ranking, 1st at the top, ties by name`, probs.join('; ') || sv.rows.map(r => `${r.rank ?? '—'} ${r.name}`).join(', '));
+  ok(surveyOrderProblems([{ name: 'B', rank: 2 }, { name: 'A', rank: 1 }]).length > 0, `${tag}: control — rows out of rank order are refused`);
+}
+
 async function indexChecks(page, tag) {
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(300);
@@ -170,7 +229,8 @@ async function readSave(page) {
 }
 async function lockSolo(page, next) {
   await page.getByRole('button', { name: 'Decisions', exact: true }).first().click();
-  await bumpNonRenewal(page);
+  // `next` is the year the game then stands in, so this year is next - 1: that many steps.
+  await bumpNonRenewal(page, next - 1);
   await lockAndConfirm(page);
   await page.waitForTimeout(2500);
   const decline = page.getByRole('button', { name: /Decline/i }).first();
@@ -207,6 +267,10 @@ async function soloGame(browser, testPlayer, errs) {
   const t0 = await screenTable(page);
   ok(tableDiffs(t0, Object.keys(FULL), true, () => null).filter(d => d !== 'no played year compared').length === 0 && t0.years.every(y => Number(y) < 2027),
     `${tag}, at the start: Decisions shows the history years, the prior board's decisions in every cell`, t0?.years.join(', '));
+  {
+    const uw = await underwritingHistory(page, ['WC', 'GL', 'Property'], 2027);
+    ok(uw.out.length === 0, `${tag}, at the start: the Pool view's Underwriting goes line by line, every history column a figure (WC written ${uw.wc})`, uw.out.slice(0, 3).join(' · '));
+  }
 
   await lockSolo(page, 2);
   await lockSolo(page, 3);
@@ -222,6 +286,10 @@ async function soloGame(browser, testPlayer, errs) {
   const tp = await screenTable(page);
   const dp = tableDiffs(tp, save.setup.activeLines, true, record);
   ok(dp.length === 0, `${tag}, Pool view after two years: the asset mix and each line's decisions are the save's record, year by year`, dp.slice(0, 3).join(' · ') || tp.years.join(', '));
+  {
+    const uw = await underwritingHistory(page, save.setup.activeLines, start);
+    ok(uw.out.length === 0, `${tag}, Pool view after two years: the Underwriting history columns still show their figures (WC written ${uw.wc})`, uw.out.slice(0, 3).join(' · '));
+  }
   ok(JSON.stringify(tp.headings) === JSON.stringify(['Pool-Wide: Asset Mix', ...save.setup.activeLines.map(l => FULL[l])]), `${tag}, Pool view: the asset mix, then each line by name`, tp.headings.join(' | '));
   await openStatement(page, FULL.GL);
   const tl = await screenTable(page);
@@ -232,6 +300,7 @@ async function soloGame(browser, testPlayer, errs) {
   ok(tableDiffs(shifted, save.setup.activeLines, true, record).length > 0, `${tag}: control — the table one year off fails the record check`);
 
   await openStatement(page);
+  await surveyChecks(page, tag);
   await indexChecks(page, `${tag}, desktop`);
   await page.context().close();
 }
@@ -298,7 +367,7 @@ async function soloGame(browser, testPlayer, errs) {
     await team.waitForSelector('[data-testid="session-strip"]', { timeout: 120000 });
     for (const y of [1, 2]) {
       await team.getByRole('button', { name: 'Decisions', exact: true }).first().click();
-      await bumpNonRenewal(team);
+      await bumpNonRenewal(team, y);
       await lockAndConfirm(team);
       await team.waitForSelector('[data-testid="session-strip"][data-lock="locked"]', { timeout: 30000 });
       await host.click('[data-testid="host-tab-setup"]');
@@ -318,6 +387,11 @@ async function soloGame(browser, testPlayer, errs) {
     const tt = await screenTable(team);
     const d = tableDiffs(tt, t.lines, true, record);
     ok(d.length === 0, `hosted team, Pool view after two years: every played year's decisions are the room's stored decisions (${t.lines.join(', ')})`, d.slice(0, 3).join(' · ') || tt.years.join(', '));
+    await surveyChecks(team, 'hosted team');
+    if (t.lines.includes('Property') && t.lines.length > 1) {
+      const uw = await underwritingHistory(team, t.lines, room.startingYear);
+      ok(uw.out.length === 0, `hosted team, Pool view after two years: the Underwriting history columns show their figures, line by line (WC written ${uw.wc})`, uw.out.slice(0, 3).join(' · '));
+    }
     await indexChecks(team, 'hosted team, desktop');
     await browser.close();
   }

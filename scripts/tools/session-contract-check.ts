@@ -73,13 +73,18 @@ import { fileURLToPath } from 'node:url';
 import { LocalSessionTransport, ROOM_KEY_PREFIX } from '../../src/session/localTransport';
 import { HttpSessionTransport } from '../../src/session/httpTransport';
 import type { SessionTransport } from '../../src/session/contract';
-import { isSessionError, newSessionToken, type SessionErrorCode, type JsonValue } from '../../src/session/contract';
+import { isSessionError, newSessionToken, SessionError, type SessionErrorCode, type JsonValue } from '../../src/session/contract';
 import type { CoverageLine } from '../../src/types/simulation';
 import { decisionsForYear, decisionsToJson, governingYear } from '../../src/session/client/decisions';
+import { resetDecisionSet } from '../../src/utils/decisionDefaults';
+/** Compact JSON, for comparing two decision sets whole. */
+const jsonOf = (x: unknown) => JSON.stringify(x);
 import { buildTeamGame, replayTeamYears } from '../../src/session/client/buildGame';
 import { marketLockInputFor } from '../../src/session/client/marketLock';
+import { roundStartDecisions } from '../../src/utils/decisionDefaults';
+import { gameShocksOn } from '../../src/utils/shockLosses';
 import { marketByYearForEngine } from '../../src/session/market';
-import { MARKET_BOOK_RISK_FADE } from '../../src/data/pricingParameters';
+import { marketParams } from '../../src/utils/market/marketStep';
 import type { MarketLockInput } from '../../src/session/contract';
 import { SHOCK_EVENTS } from '../../src/utils/shockLosses';
 import { developmentLevelOf } from '../../src/utils/adverseDevelopment';
@@ -229,12 +234,26 @@ interface StoreHooks {
   stored(code: string): Promise<{ next?: number; byName: Record<string, number | undefined> }>;
   /** MARKET COMPETITION: take the room's market setting off the stored record — a room from before the setting. */
   unmarket(code: string): Promise<void>;
+  /** MARKET VERSION: take the room's version off the stored record — a room from before the option. */
+  unversion(code: string): Promise<void>;
+  /** MARKET LEVEL RESCALE: take the room's level-table stamp off the stored record — a New room from before the rescale. */
+  unscale(code: string): Promise<void>;
+  /** THE MARKET MODEL (pr/residual-market): take the room's marketModel off the stored record — a room from before the option. */
+  unmodel(code: string): Promise<void>;
+  /** THE DECISION RESET: take the room's decisionReset stamp off the stored record — a room from before the reset. */
+  unreset(code: string): Promise<void>;
+  /**
+   * TEAM-CHOSEN POOL NAMES: take teamPoolNames off the stored room — a room from
+   * before teams named their pools — and, given `from`/`to`, store one team's
+   * name as an older room may hold it (shorter than the rules allow today).
+   */
+  legacyRoom(code: string, from?: string, to?: string): Promise<void>;
 }
 let store: StoreHooks;
 
 /** The localStorage room record — the localStorage pass and the stub server's store alike. */
 const localStore: StoreHooks = (() => {
-  type Rec = { nextTeamNumber?: number; market?: string; teams: Array<{ name: string; teamNumber?: number }> };
+  type Rec = { nextTeamNumber?: number; market?: string; marketVersion?: string; marketScale?: number; marketModel?: string; decisionReset?: boolean; teamPoolNames?: boolean; teams: Array<{ name: string; teamNumber?: number }> };
   const get = (code: string): Rec => JSON.parse(globalThis.localStorage.getItem(ROOM_KEY_PREFIX + code)!) as Rec;
   const put = (code: string, r: Rec) => globalThis.localStorage.setItem(ROOM_KEY_PREFIX + code, JSON.stringify(r));
   return {
@@ -242,6 +261,15 @@ const localStore: StoreHooks = (() => {
     async dropTeam(code, name) { const r = get(code); r.teams = r.teams.filter(x => x.name !== name); put(code, r); },
     async stored(code) { const r = get(code); return { next: r.nextTeamNumber, byName: Object.fromEntries(r.teams.map(x => [x.name, x.teamNumber])) }; },
     async unmarket(code) { const r = get(code); delete r.market; put(code, r); },
+    async unversion(code) { const r = get(code); delete r.marketVersion; put(code, r); },
+    async unscale(code) { const r = get(code); delete r.marketScale; put(code, r); },
+    async unmodel(code) { const r = get(code); delete r.marketModel; put(code, r); },
+    async unreset(code) { const r = get(code); delete r.decisionReset; put(code, r); },
+    async legacyRoom(code, from, to) {
+      const r = get(code); delete r.teamPoolNames;
+      if (from && to) for (const x of r.teams) if (x.name === from) x.name = to;
+      put(code, r);
+    },
   };
 })();
 
@@ -283,6 +311,61 @@ const WC: CoverageLine[] = ['WC'];
 const decisionsFor = (year: number, marker: string): JsonValue =>
   ({ yearNumber: year, marker } as JsonValue);
 
+// ---------------------------------------------------------------- seeds
+
+const seedRoom = (t: SessionTransport, seed: string) =>
+  t.createRoom({ hostToken: newSessionToken(), seed, yearCount: 3, startingYear: 2026, eventName: 'p', expectedTeams: 3, shocks: [], lines: WC });
+
+/**
+ * THE ROOM SEEDS (pr/named-scenarios). Accepted: "1" and "20", the designed
+ * slots' ends, and the named "21" Staff Retreat and "22" Test Seed — each room
+ * created and carrying its seed. Refused with INVALID_REQUEST: "0" and "23",
+ * just outside 1–22, and the malformed ("07", "7 ", "", an old eight-character
+ * id, the name itself, Staff Retreat's raw seed).
+ */
+async function seedAssertions(t: SessionTransport): Promise<void> {
+  for (const seed of ['1', '20', '21', '22']) {
+    checks++;
+    try {
+      const r = await seedRoom(t, seed);
+      eq(r.room.seed, seed, `a room seeded "${seed}" carries its seed`);
+    } catch (e) {
+      failures.push(`a room seeded "${seed}" (${seed === '21' ? 'Staff Retreat' : seed === '22' ? 'Test Seed' : 'a designed scenario'}) is accepted: refused with ${isSessionError(e) ? e.code : String(e)}`);
+    }
+  }
+  for (const seed of ['0', '23', '07', '7 ', '', 'MAMC6EA4', 'Staff Retreat', '82670']) {
+    await rejects(seedRoom(t, seed), 'INVALID_REQUEST', `a room seeded "${seed}", not a scenario from 1 to 22, is refused`);
+  }
+}
+
+/** Run the seed assertions against a wrong transport; true if they caught it (and their failures are dropped). */
+async function seedAssertionsCatch(wrong: SessionTransport): Promise<boolean> {
+  const at = failures.length, counted = checks;
+  await seedAssertions(wrong);
+  const caught = failures.length > at;
+  failures.length = at;
+  checks = counted; // the control's own assertions are not the contract's: only its verdict counts
+  return caught;
+}
+
+/** `t` with createRoom replaced; every other endpoint is t's own. */
+function withCreate(t: SessionTransport, createRoom: SessionTransport['createRoom']): SessionTransport {
+  return new Proxy(t, { get: (o, k) => (k === 'createRoom' ? createRoom : (o as never)[k as never]) }) as SessionTransport;
+}
+
+async function seedControls(t: SessionTransport): Promise<void> {
+  const create = t.createRoom.bind(t);
+  const refusing = (seed: string) => withCreate(t, req =>
+    req.seed === seed ? Promise.reject(new SessionError('INVALID_REQUEST', 'The seed must be a scenario from 1 to 20.')) : create(req));
+  // CONTROL A: the old gate — 21 refused, as "1 to 20" refused it.
+  ok(await seedAssertionsCatch(refusing('21')), 'CONTROL: a transport refusing "21" (Staff Retreat) fails the seed assertions');
+  // CONTROL B: 22 refused.
+  ok(await seedAssertionsCatch(refusing('22')), 'CONTROL: a transport refusing "22" (Test Seed) fails the seed assertions');
+  // CONTROL C: 23 accepted (opened as a real room, so the call resolves).
+  ok(await seedAssertionsCatch(withCreate(t, req => create(req.seed === '23' ? { ...req, seed: '1' } : req))),
+     'CONTROL: a transport accepting "23" fails the seed assertions');
+}
+
 // ---------------------------------------------------------------- run
 
 async function main(): Promise<void> {
@@ -321,14 +404,18 @@ async function main(): Promise<void> {
       t.createRoom({ hostToken: newSessionToken(), seed: '1', yearCount: 3, startingYear: 2026, eventName: 'p', expectedTeams: 0, shocks: [], lines: WC }),
       'INVALID_REQUEST', 'a room expecting no teams is refused',
     );
-    // ⚠ THE SEED IS THE SCENARIO, "1" TO "20" (stable-scenarios commit 9):
-    // every other seed is refused, by the handler as by the local transport.
-    for (const seed of ['0', '21', '07', '7 ', '', 'MAMC6EA4']) {
-      await rejects(
-        t.createRoom({ hostToken: newSessionToken(), seed, yearCount: 3, startingYear: 2026, eventName: 'p', expectedTeams: 3, shocks: [], lines: WC }),
-        'INVALID_REQUEST', `a room seeded "${seed}", not a scenario from 1 to 20, is refused`,
-      );
-    }
+    // ⚠ THE SEED IS THE SCENARIO: "1" TO "20", AND THE NAMED "21" (STAFF
+    // RETREAT) AND "22" (TEST SEED) (pr/named-scenarios; contract's ROOM_SEEDS).
+    // Every other seed is refused, by the handler as by the local transport.
+    await seedAssertions(t);
+    // ⚠ AND THE ASSERTIONS ARE SHOWN TO BITE: three controls run the same
+    // assertions against this transport wrapped to behave wrongly, and each
+    // must FAIL them. Their failures are counted and then removed, so only a
+    // control that PASSES (an assertion that would not notice) is a failure.
+    // And RUN against the real gate (ROOM_SEEDS), not only the wrappers:
+    // aws's "1" to "20" fails 2 per pass ("21" and "22" refused, INVALID_REQUEST);
+    // a ROOM_SEEDS admitting "23" fails 1 per pass (it resolved).
+    await seedControls(t);
     await rejects(t.read({ code: 'ZZZZZZ' }), 'ROOM_NOT_FOUND', 'an unknown code is not found');
   }
 
@@ -416,26 +503,25 @@ async function main(): Promise<void> {
     eq(afterAdv.room.teams[0].lockedYear, 1, 'the year a team last locked survives the advance');
   }
 
-  // ---- carry-forward ---------------------------------------------------
+  // ---- the decision reset (was carry-forward) -------------------------
   {
     const t = transport();
     const { code, hostToken } = await freshRoom(t);
     const p = await t.join({ code, teamName: TEAMS[0], role: 'player' });
+    eq((await t.read({ code })).room.decisionReset, true, 'a new room carries the decision reset (RoomView.decisionReset)');
 
     await t.submit({ code, token: p.teamToken, yearNumber: 1, decisions: decisionsFor(1, 'deliberate') });
     await step(t, code, hostToken);
 
-    // ⚠ THE WHOLE POINT OF CARRY-FORWARD. The team did NOT lock for year 2. What
-    // it gets back must still be the deliberate choice it made in year 1 —
-    // reverting to engine defaults here would silently undo a decision the team
-    // made on purpose, and it would look like the team had chosen the default.
+    // ⚠ THE RESET, WHICH REPLACED CARRY-FORWARD. The team did NOT lock year 2,
+    // so it plays the round's start — the reset — never its year-1 choice.
     const mine = await t.read({ code, token: p.teamToken });
     eq(mine.room.currentYear, 2, 'the room moved on to year 2');
     eq(mine.room.teams[0].locked, false, 'the team has not locked for year 2');
-    ok(mine.you.decisionsByYear !== undefined, 'an unlocked team still has a decision history to carry from');
-    eq(governingYear(2, mine.you.decisionsByYear), 1, 'year 2 is governed by year 1 — the last lock BEFORE it');
-    eq((decisionsForYear(2, mine.you.decisionsByYear) as unknown as { marker: string }).marker, 'deliberate',
-       'the carried decisions are the last DELIBERATE ones, not defaults');
+    eq(governingYear(2, mine.you.decisionsByYear), null, 'no lock governs year 2 — year 1\'s does not carry into it');
+    const played2 = decisionsForYear(2, mine.you.decisionsByYear, true, mine.room.decisionReset === true);
+    eq((played2 as unknown as { marker?: string }).marker, undefined, 'the unlocked year does not play the year-1 lock');
+    eq(jsonOf(played2), jsonOf(resetDecisionSet(2, true)), 'it plays the reset: Expected, no cover, 0% sliders, no dividend or assessment, the default mix');
   }
 
   // ---- the decision history -------------------------------------------
@@ -464,12 +550,15 @@ async function main(): Promise<void> {
     // ⚠ THE ASSERTION THE OLD SHAPE COULD NOT MAKE. With one slot, every one of
     // these read 'y4' — which is precisely why a reload replayed years the team
     // never played.
-    const marker = (y: number) => (decisionsForYear(y, h) as unknown as { marker: string }).marker;
+    const marker = (y: number) => (decisionsForYear(y, h) as unknown as { marker?: string }).marker;
     eq(marker(1), 'y1', 'year 1 replays on year 1');
     eq(marker(2), 'y2', 'year 2 replays on year 2, NOT on the latest set');
-    eq(marker(3), 'y2', 'the skipped year 3 carries forward from year 2, the last lock before it');
+    eq(marker(3), undefined, 'the skipped year 3 plays the reset, not year 2 — the last lock before it no longer carries');
+    eq(jsonOf(decisionsForYear(3, h)), jsonOf(resetDecisionSet(3, true)), 'the skipped year plays exactly the reset');
     eq(marker(4), 'y4', 'year 4 replays on year 4');
-    eq(governingYear(3, h), 2, 'and the governing year for a skipped year is named, not inferred');
+    eq(governingYear(3, h), null, 'and no lock governs a skipped year');
+    // A room from before the reset (decisionReset absent) keeps its old rule, so its replays do not move.
+    eq((decisionsForYear(3, h, true, false) as unknown as { marker: string }).marker, 'y2', 'in a room from before the reset, the skipped year still plays the last lock before it');
 
     // Re-submitting a year replaces THAT year and leaves the others alone.
     await step(t, code, hostToken);
@@ -948,8 +1037,8 @@ async function main(): Promise<void> {
     );
 
     // expectedTeams still binds nothing.
-    await t.join({ code: wcOnly.code, teamName: 'A', role: 'player' });
-    const third = await t.join({ code: wcOnly.code, teamName: 'B', role: 'player' });
+    await t.join({ code: wcOnly.code, teamName: 'Team Aspen', role: 'player' });
+    const third = await t.join({ code: wcOnly.code, teamName: 'Team Birch', role: 'player' });
     eq(third.rejoined, false, 'a team beyond expectedTeams still joins');
 
     // A viewer needs the watched team's lines, which are the room's.
@@ -985,12 +1074,16 @@ async function main(): Promise<void> {
       await t.join({ code, teamName: TEAMS[1], role: 'player' }),
       await t.join({ code, teamName: TEAMS[2], role: 'player' }),
     ];
-    // A team's posted figures: WC exposure x, GL exposure 2x, premium 0.1x.
+    // A team's posted figures: WC exposure x, GL exposure 2x, and a premium NOT
+    // in proportion (0.1x plus a fixed 5M). ⚠ THE FIXED PART IS THE POINT
+    // (pr/pool-share-average): the pool share is the average of the line shares,
+    // and with premium in proportion to exposure the old premium share gave the
+    // same numbers, so nothing here could tell the two apart.
     const post = (year: number, x: number): TeamYearSummary => {
       const s = summaryFor(year, 1_000_000, LINES2);
       s.byLine.WC = { ...s.byLine.WC!, activeExposure: x };
       s.byLine.GL = { ...s.byLine.GL!, activeExposure: 2 * x };
-      s.pool = { ...s.pool, poolPremium: x * 100_000 };
+      s.pool = { ...s.pool, poolPremium: x * 100_000 + 5_000_000 };
       return s;
     };
     const near = (v: number | undefined, want: number, what: string) =>
@@ -1007,7 +1100,7 @@ async function main(): Promise<void> {
     for (const name of TEAMS) {
       near(m?.byTeam[name]?.byLine.WC, 1 / 3, `opening: ${name} holds a third of the room's WC`);
       near(m?.byTeam[name]?.byLine.GL, 1 / 3, `opening: ${name} holds a third of the room's GL`);
-      near(m?.byTeam[name]?.pool, 1 / 3, `opening: ${name} holds a third of the room's premium`);
+      near(m?.byTeam[name]?.pool, 1 / 3, `opening: ${name}'s pool share is the average of its line shares, a third`);
     }
 
     // Year 1: all three lock; the advance; all three post. Year 1 is the year
@@ -1027,12 +1120,12 @@ async function main(): Promise<void> {
     eq(m?.year, 1, 'the advance into year 3 alone changes nothing: year 2 has no results yet');
     near(m?.byTeam[TEAMS[0]]?.byLine.WC, 120 / 300, 'year 1: own WC exposure / the room\'s');
     near(m?.byTeam[TEAMS[0]]?.byLine.GL, 240 / 600, 'year 1: own GL exposure / the room\'s');
-    near(m?.byTeam[TEAMS[1]]?.pool, 9 / 30, 'year 1: own premium / the room\'s');
+    near(m?.byTeam[TEAMS[1]]?.pool, (90 / 300 + 180 / 600) / 2, 'year 1: the pool share is the average of the line shares, not the premium share');
     near(Object.values(m!.byTeam).reduce((x, v) => x + v.pool, 0), 1, 'year 1: the pool shares sum to 100%');
 
     // A player sees its own share and nothing of another team's.
     const asA = await t.read({ code, token: a.teamToken });
-    near(asA.you.marketShare?.pool, 12 / 30, 'a player reads its own pool share');
+    near(asA.you.marketShare?.pool, (120 / 300 + 240 / 600) / 2, 'a player reads its own pool share, the average of its line shares');
     eq(asA.you.marketShare?.year, 1, 'and the year it is from');
     eq(asA.room.marketShares, undefined, 'a player gets no RoomView.marketShares');
     ok(asA.room.teams.filter(x => x.name !== TEAMS[0]).every(x => x.resultsByYear === undefined),
@@ -1071,7 +1164,7 @@ async function main(): Promise<void> {
     m = await shares();
     eq(m?.year, 3, 'once the game is over, the newest complete year shows');
     near(m?.byTeam[TEAMS[2]]?.byLine.WC, 80 / 350, 'the stopped team stays in the totals on its newest post');
-    near(m?.byTeam[TEAMS[2]]?.pool, 8 / 35, 'and on the pool, by premium');
+    near(m?.byTeam[TEAMS[2]]?.pool, (80 / 350 + 160 / 700) / 2, 'and on the pool, the average of its line shares');
     for (const [p, x] of [[a, 170], [b, 120]] as const) await t.submit({ code, token: p.teamToken, yearNumber: 4, result: post(4, x) });
     eq((await shares())?.year, 4, 'and the final year shows when it completes');
   }
@@ -1079,12 +1172,14 @@ async function main(): Promise<void> {
   // ---- THE STANDINGS: A TEAM READS THE ROOM (the Market Survey tab) ------
   //
   // A player and a viewer get every team's standing (RoomView.standings): the
-  // host's Teams table's figures, per team, for the year the table shows —
-  // the latest known year, currentYear - 1 — and the room's shares, exactly the
-  // host's. READ ONLY AND NOTHING ELSE: no decisions (the marker is searched for
-  // in the whole serialised standings), no result field the table does not
-  // show, no year but the one shown; the team rows' resultsByYear stay the
-  // caller's own. The host and an anonymous caller get no standings.
+  // host's Teams table's figures, per team, for EVERY KNOWN YEAR up to the one
+  // the table opens on — the latest known year, currentYear - 1 — for its year
+  // selector (pr/market-survey-order), and the room's shares, the latest and
+  // every year's, exactly the host's. READ ONLY AND NOTHING ELSE: no decisions
+  // (the marker is searched for in the whole serialised standings), no result
+  // field the table does not show, no year past the latest known; the team
+  // rows' resultsByYear stay the caller's own. The host and an anonymous caller
+  // get no standings.
   {
     const t = transport();
     const LINES2: CoverageLine[] = ['WC', 'GL'];
@@ -1137,21 +1232,29 @@ async function main(): Promise<void> {
       if (!st) continue;
       for (const team of st.teams) {
         const hostRow = host.room.teams.find(x => x.name === team.name)!;
-        same(Object.keys(team.resultsByYear ?? {}), ['1'], `standings (${who}): ${team.name} carries the year shown alone`);
-        const mine = team.resultsByYear!['1'];
-        const want = hostRow.resultsByYear!['1'];
-        for (const [scope, got, from] of [
-          ['pool', mine.pool, want.pool], ['WC', mine.byLine.WC, want.byLine.WC], ['GL', mine.byLine.GL, want.byLine.GL],
-        ] as const) {
-          same(Object.keys(got ?? {}).sort(), [...TABLE_FIELDS].sort(), `standings (${who}): ${team.name} ${scope} carries the table's fields and no other`);
-          for (const f of TABLE_FIELDS) {
-            eq((got as unknown as Record<string, number>)[f], (from as unknown as Record<string, number>)[f], `standings (${who}): ${team.name} ${scope} ${f} is the host's`);
+        same(Object.keys(team.resultsByYear ?? {}).sort(), ['0', '1'], `standings (${who}): ${team.name} carries every known year, the opening (0) and 1, and none later`);
+        for (const y of ['0', '1']) {
+          const mine = team.resultsByYear![y];
+          const want = hostRow.resultsByYear![y];
+          for (const [scope, got, from] of [
+            ['pool', mine.pool, want.pool], ['WC', mine.byLine.WC, want.byLine.WC], ['GL', mine.byLine.GL, want.byLine.GL],
+          ] as const) {
+            same(Object.keys(got ?? {}).sort(), [...TABLE_FIELDS].sort(), `standings (${who}): ${team.name} year ${y} ${scope} carries the table's fields and no other`);
+            for (const f of TABLE_FIELDS) {
+              eq((got as unknown as Record<string, number>)[f], (from as unknown as Record<string, number>)[f], `standings (${who}): ${team.name} year ${y} ${scope} ${f} is the host's`);
+            }
           }
+          ok(!('decisions' in mine) && !('developed' in mine) && !('surplusRange' in mine), `standings (${who}): ${team.name} year ${y} carries no decisions, developed column or range`);
         }
-        ok(!('decisions' in mine) && !('developed' in mine) && !('surplusRange' in mine), `standings (${who}): ${team.name} carries no decisions, developed column or range`);
+        // Each year its own figures: the opening's and year 1's differ (post(0) and post(1) are not the same summary).
+        ok(team.resultsByYear!['0'].pool.endingSurplus !== team.resultsByYear!['1'].pool.endingSurplus || team.resultsByYear!['0'].calendarYear !== team.resultsByYear!['1'].calendarYear,
+          `standings (${who}): ${team.name}'s opening and year 1 are each their own year`);
       }
       ok(!JSON.stringify(st).includes(String(DECISION_MARKER)) && !JSON.stringify(st).includes('"decisions"'), `standings (${who}): no decision anywhere in them`);
       same(st.marketShares, host.room.marketShares, `standings (${who}): the room's shares are the host's`);
+      same(st.marketSharesByYear, host.room.marketSharesByYear, `standings (${who}): every year's shares are the host's`);
+      same(Object.keys(st.marketSharesByYear ?? {}).sort(), ['0', '1'], `standings (${who}): shares for the opening and year 1, each complete year's`);
+      eq(st.marketSharesByYear?.['1']?.year, st.marketShares?.year, `standings (${who}): the latest year's set is the one marketShares shows`);
       // The team rows themselves are unchanged: the caller's own results, nobody else's.
       for (const row of r.room.teams) {
         const own = row.name === (who === 'player' ? TEAMS[0] : TEAMS[1]);
@@ -1940,7 +2043,19 @@ async function main(): Promise<void> {
     ok(c2.poolState.lines.WC!.bookExposure! < game0.poolState.lines.WC!.bookExposure!,
       "the dearest team's book is smaller after members leave");
 
-    // YEAR 2: Alpha locks; Bravo locks and is unlocked and does not re-lock; Charlie does not lock.
+    // YEAR 2 — THE DECISION RESET: Alpha locks; Bravo locks and is unlocked and
+    // does not re-lock; Charlie does not lock; Delta never does anything. Each
+    // team's client posts its year-1 result with the NEXT round's start — its
+    // input at the reset, struck on its own game (SubmitRequest.market).
+    const c1 = replayTeamYears(buildTeamGame(cRead.room, WC).gameState, 2, cRead.you?.decisionsByYear, marketByYearForEngine(cRead.you?.marketByYear));
+    const cStart = marketLockInputFor(c1.state, roundStartDecisions(2, gameShocksOn(c1.state.setup, c1.state.instance)), 2);
+    ok(cStart !== null, "Charlie's game strikes its round-start input for year 2, at the reset");
+    await rejects(t.submit({ code, token: C.teamToken, yearNumber: 1, result: summaryFor(1, 1000), market: { byLine: {} } }),
+      'INVALID_REQUEST', 'a round-start input missing a line the room plays is refused');
+    await t.submit({ code, token: C.teamToken, yearNumber: 1, result: summaryFor(1, 1000), market: cStart! });
+    const bStart = scaled(base!, 0.7);
+    await t.submit({ code, token: B.teamToken, yearNumber: 1, result: summaryFor(1, 1000), market: bStart });
+    await t.submit({ code, token: A.teamToken, yearNumber: 1, result: summaryFor(1, 1000), market: scaled(base!, 0.2) });
     const d2 = decisionsToJson(decisionsForYear(2, undefined, true));
     await t.submit({ code, token: A.teamToken, yearNumber: 2, decisions: d2, market: inputs[0] });
     await t.submit({ code, token: B.teamToken, yearNumber: 2, decisions: decisionsFor(2, 'b2-unlocked'), market: scaled(base!, 0.5) });
@@ -1948,18 +2063,48 @@ async function main(): Promise<void> {
     await step(t, code, host);
     const y2 = (await t.read({ code, token: host })).room.marketByYear?.['2'];
     eq(json((await t.read({ code, token: host })).room.marketByYear?.['1']), json(y1), 'year 1\'s step is stored once and not rerun');
-    eq(y2?.inputs.Bravo?.stale, true, 'a team unlocked and not re-locked counts at its previous lock (flagged to the host)');
-    eq(y2?.inputs.Bravo?.byLine.WC?.rate, inputs[1].byLine.WC!.rate, 'at its last LOCKED rate, not the one it sent and had unlocked');
+    eq(y2?.inputs.Charlie?.reset, true, 'a team that did not lock counts at the reset (flagged to the host)');
+    eq(y2?.inputs.Charlie?.stale, false, 'not at its last lock');
+    eq(json(y2?.inputs.Charlie?.byLine.WC), json(cStart!.byLine.WC), 'at the rate, book and market decisions the reset gives on its own game');
+    ok(y2?.inputs.Charlie?.byLine.WC?.rate !== inputs[2].byLine.WC!.rate, 'and not its year-1 locked rate');
+    eq(y2?.inputs.Bravo?.reset, true, 'a team unlocked and not re-locked counts at the reset too');
+    eq(y2?.inputs.Bravo?.byLine.WC?.rate, bStart.byLine.WC!.rate, 'at its round-start rate — not the set it sent and had unlocked, nor its year-1 lock');
     eq((await t.read({ code, token: B.teamToken })).you?.decisionsByYear?.['2'], undefined,
-      'and its unlocked set is gone, so its game plays its previous lock');
-    eq(y2?.inputs.Charlie?.stale, true, 'a team that did not lock counts at its last locked rate');
-    eq(y2?.inputs.Charlie?.fromYear, 1, 'which the host can see is year 1\'s');
-    eq(y2?.inputs.Alpha?.stale, false, 'a team that locked counts at what it locked');
-    const cPrev = y1!.result.Charlie!.WC!;
-    eq(y2?.inputs.Charlie?.byLine.WC?.book, cPrev.bookAfter * (1 - cPrev.engineNonRenewal),
-      "a team that did not lock counts on its book carried forward from last year's step");
-    eq(y2?.result.Alpha?.WC?.bookRiskBefore, 1 + (1 - MARKET_BOOK_RISK_FADE) * (y1!.result.Alpha!.WC!.bookRisk - 1),
-      "each year's book risk starts from last year's, faded halfway to 1.00");
+      'and its unlocked set is gone, so its game plays the reset');
+    eq(y2?.inputs.Alpha?.reset, undefined, 'a team that locked counts at what it locked, its round-start input unused');
+    eq(y2?.inputs.Alpha?.byLine.WC?.rate, inputs[0].byLine.WC!.rate, 'its locked rate');
+    eq(json(y2?.missing), json(['Delta']), 'a team with no lock and no round-start input is left out — nothing carries');
+    // The room is New (every room created is, pr/market-new-only) at High on the current levels: its own fade.
+    eq(y2?.result.Alpha?.WC?.bookRiskBefore, 1 + (1 - marketParams('high', 'new', 2).bookRiskFade) * (y1!.result.Alpha!.WC!.bookRisk - 1),
+      "each year's book risk starts from last year's, faded towards 1.00 by the room's level (New High, 25%)");
+    // THE GAME PLAYS WHAT THE MARKET COUNTED: Charlie's year 2 replays on the reset, on two devices alike.
+    const cRead2 = await t.read({ code, token: C.teamToken });
+    eq(jsonOf(decisionsForYear(2, cRead2.you?.decisionsByYear, false, cRead2.room.decisionReset === true)), jsonOf(resetDecisionSet(2, false)),
+      "Charlie's game plays the reset in year 2");
+    const playTo3 = (r: RoomView, you: typeof cRead2.you) =>
+      replayTeamYears(buildTeamGame(r, WC).gameState, 3, you?.decisionsByYear, marketByYearForEngine(you?.marketByYear), r.decisionReset === true).produced.map(p => json(p.result));
+    const cAgain = await t.join({ code, teamName: 'Charlie', role: 'player', token: C.teamToken });
+    eq(json(playTo3(cRead2.room, cRead2.you)), json(playTo3(cAgain.room, (await t.read({ code, token: C.teamToken })).you)),
+      'a rejoin on a second device replays the reset year byte-identical');
+
+    // A ROOM FROM BEFORE THE RESET keeps its rule: an unlocked team counts at its last lock, `stale`.
+    const pre = await t.createRoom({ hostToken: newSessionToken(), seed: '7', yearCount: 3, startingYear: 2027, eventName: 'Pre-reset', expectedTeams: 2, lines: WC, shocks: [], market: 'high' });
+    await store.unreset(pre.code);
+    eq((await t.read({ code: pre.code })).room.decisionReset, undefined, 'a room from before the reset reads no decisionReset');
+    const p1 = await t.join({ code: pre.code, teamName: 'Old One', role: 'player' });
+    const p2 = await t.join({ code: pre.code, teamName: 'Old Two', role: 'player' });
+    await t.submit({ code: pre.code, token: p1.teamToken, yearNumber: 1, decisions: dj, market: inputs[0] });
+    await t.submit({ code: pre.code, token: p2.teamToken, yearNumber: 1, decisions: dj, market: inputs[2] });
+    await step(t, pre.code, pre.hostToken);
+    await t.submit({ code: pre.code, token: p2.teamToken, yearNumber: 1, result: summaryFor(1, 1000), market: scaled(base!, 0.3) });
+    await t.submit({ code: pre.code, token: p1.teamToken, yearNumber: 2, decisions: d2, market: inputs[0] });
+    await step(t, pre.code, pre.hostToken);
+    const preY = (await t.read({ code: pre.code, token: pre.hostToken })).room.marketByYear;
+    eq(preY?.['2']?.inputs['Old Two']?.stale, true, 'there, a team that did not lock still counts at its last locked rate');
+    eq(preY?.['2']?.inputs['Old Two']?.byLine.WC?.rate, inputs[2].byLine.WC!.rate, 'its year-1 lock — a round-start input is ignored');
+    const prePrev = preY!['1'].result['Old Two']!.WC!;
+    eq(preY?.['2']?.inputs['Old Two']?.byLine.WC?.book, prePrev.bookAfter * (1 - prePrev.engineNonRenewal),
+      "on its book carried forward from last year's step");
 
     // MARKET OFF: a lock needs no market input, and an advance stores no step.
     const off = await t.createRoom({ hostToken: newSessionToken(), seed: '7', yearCount: 2, startingYear: 2027, eventName: 'Off', expectedTeams: 1, lines: WC, shocks: [], market: 'off' });
@@ -1981,6 +2126,214 @@ async function main(): Promise<void> {
     await t.submit({ code: old.code, token: ol.teamToken, yearNumber: 1, decisions: dj });
     await step(t, old.code, old.hostToken);
     eq((await t.read({ code: old.code, token: old.hostToken })).room.marketByYear, undefined, 'and stores no market step');
+  }
+
+  // ---- MARKET VERSION (pr/market-new-version) ------------------------------
+  //
+  // NEW IS THE ONLY VERSION FOR NEW ROOMS (pr/market-new-only): a room created
+  // without a version, or with "new", is New — stored, read by every caller,
+  // carried on every stored market year, replayed identically on a second
+  // device; a request for Current, or an unknown version, is refused. An older
+  // room with no version stored still reads Current, plays the Current step and
+  // stores no version. The New step's arithmetic and the fixed admin are
+  // market-new-version-check's job.
+  {
+    const t = transport();
+    const json = (x: unknown) => JSON.stringify(x);
+    await rejects(t.createRoom({
+      hostToken: newSessionToken(), seed: '7', yearCount: 2, startingYear: 2027, eventName: 'Bad', expectedTeams: 2,
+      lines: WC, shocks: [], market: 'medium', marketVersion: 'newer' as never,
+    }), 'INVALID_REQUEST', 'an unknown market version is refused');
+    const plain = await t.createRoom({ hostToken: newSessionToken(), seed: '7', yearCount: 2, startingYear: 2027, eventName: 'Plain',
+      expectedTeams: 2, lines: WC, shocks: [], market: 'medium' });
+    eq(plain.room.marketVersion === 'new' && plain.room.marketScale === 2, true,
+      'a room created without a version is New, on the current levels (scale 2) — the host no longer chooses');
+    await rejects(t.createRoom({ hostToken: newSessionToken(), seed: '7', yearCount: 2, startingYear: 2027, eventName: 'Current',
+      expectedTeams: 2, lines: WC, shocks: [], market: 'medium', marketVersion: 'current' }), 'INVALID_REQUEST',
+      'a request for the Current version is refused: no new room plays it');
+    const host = newSessionToken();
+    const made = await t.createRoom({ hostToken: host, seed: '7', yearCount: 3, startingYear: 2027, eventName: 'New',
+      expectedTeams: 3, lines: WC, shocks: [], market: 'medium', marketVersion: 'new' });
+    const code = made.code;
+    eq(made.room.marketVersion, 'new', 'a New-version room carries its version');
+    eq(made.room.marketScale, 2, 'and is stamped with the rescaled levels it was created on (scale 2)');
+    const again = await t.createRoom({ hostToken: host, seed: '7', yearCount: 3, startingYear: 2027, eventName: 'New',
+      expectedTeams: 3, lines: WC, shocks: [], market: 'medium', marketVersion: 'new' });
+    eq(again.reused === true && again.code === code && again.room.marketVersion === 'new', true, 'a retried create returns the same room, still New');
+    const joined = [];
+    for (const n of ['Alpha', 'Bravo', 'Charlie']) joined.push(await t.join({ code, teamName: n, role: 'player' }));
+    eq((await t.read({ code, token: joined[0].teamToken })).room.marketVersion, 'new', 'every team reads the version');
+    eq((await t.read({ code, token: '' })).room.marketVersion, 'new', 'and so does an anonymous caller');
+    eq((await t.read({ code, token: joined[0].teamToken })).room.marketScale, 2, 'every caller reads the level-table stamp');
+    const game0 = buildTeamGame((await t.read({ code, token: host })).room, WC).gameState;
+    eq(game0.setup.marketVersion, 'new', "each team's game is built on the room's version");
+    const d1 = decisionsForYear(1, undefined, true);
+    const base = marketLockInputFor(game0, d1, 1)!;
+    const f = [1.00, 1.06, 1.15];
+    for (let i = 0; i < 3; i++) {
+      await t.submit({ code, token: joined[i].teamToken, yearNumber: 1, decisions: decisionsToJson(d1),
+        market: { byLine: { WC: { ...base.byLine.WC!, rate: base.byLine.WC!.rate * f[i], newMembers: 0.10 } } } });
+    }
+    await step(t, code, host);
+    const y1 = (await t.read({ code, token: host })).room.marketByYear?.['1'];
+    eq(y1?.version, 'new', "the year's stored market step carries the version it ran on");
+    eq(y1?.scale, 2, 'and the level table (scale 2)');
+    ok((y1?.result.Charlie?.WC?.leftShare ?? 0) > 0, 'members leave the dearest team');
+
+    // YEAR 2, so the fixed admin bites (in year 1 its fixed half is year 1's own admin).
+    for (let i = 0; i < 3; i++) {
+      await t.submit({ code, token: joined[i].teamToken, yearNumber: 2, decisions: decisionsToJson(decisionsForYear(2, undefined, true)),
+        market: { byLine: { WC: { ...base.byLine.WC!, rate: base.byLine.WC!.rate * f[i], newMembers: 0.10 } } } });
+    }
+    await step(t, code, host);
+    eq((await t.read({ code, token: host })).room.marketByYear?.['2']?.version, 'new', 'and so does the next year\'s');
+    eq(json((await t.read({ code, token: host })).room.marketByYear?.['1']), json(y1), 'year 1\'s step is stored once and kept');
+
+    // REPLAY: the dearest team's two years on a second device are byte-identical, and differ without the version.
+    const C = joined[2];
+    const play = async (token: string, given?: RoomView, strip = false) => {
+      const me = await t.read({ code, token });
+      const g = buildTeamGame(given ?? me.room, WC).gameState;
+      const gs = strip ? { ...g, setup: { ...g.setup, marketVersion: undefined } } : g;
+      return replayTeamYears(gs, 3, me.you?.decisionsByYear, marketByYearForEngine(me.you?.marketByYear)).produced.map(p => json(p.result));
+    };
+    const first = await play(C.teamToken);
+    const rejoin = await t.join({ code, teamName: 'Charlie', role: 'player', token: C.teamToken });
+    eq(rejoin.room.marketVersion, 'new', 'a rejoin reads the version');
+    const second = await play(C.teamToken, rejoin.room);
+    eq(first.length === 2 && json(first) === json(second), true, 'a second device replays the New-version years byte-identical');
+    const stripped = await play(C.teamToken, undefined, true);
+    eq(first[0] === stripped[0] && first[1] !== stripped[1], true,
+      'and the version changes what year 2 plays (the fixed admin), not year 1 (where the fixed half is year 1\'s own admin)');
+
+    // AN OLDER ROOM: the version taken off the stored record reads Current, and its market step stores no version.
+    const oldHost = newSessionToken();
+    const old = await t.createRoom({ hostToken: oldHost, seed: '7', yearCount: 2, startingYear: 2027, eventName: 'Old',
+      expectedTeams: 2, lines: WC, shocks: [], market: 'medium', marketVersion: 'new' });
+    await store.unversion(old.code);
+    eq((await t.read({ code: old.code, token: oldHost })).room.marketVersion, undefined, 'an older room, with no version stored, reads Current');
+    const oj = [await t.join({ code: old.code, teamName: 'Elder', role: 'player' }), await t.join({ code: old.code, teamName: 'Oak', role: 'player' })];
+    const og = buildTeamGame((await t.read({ code: old.code, token: oldHost })).room, WC).gameState;
+    eq(og.setup.marketVersion, undefined, 'and its teams\' games are built on Current');
+    for (let i = 0; i < 2; i++) {
+      await t.submit({ code: old.code, token: oj[i].teamToken, yearNumber: 1, decisions: decisionsToJson(d1),
+        market: { byLine: { WC: { ...base.byLine.WC!, rate: base.byLine.WC!.rate * f[i * 2], newMembers: 0.10 } } } });
+    }
+    await step(t, old.code, oldHost);
+    const oy1 = (await t.read({ code: old.code, token: oldHost })).room.marketByYear?.['1'];
+    eq(oy1 !== undefined && oy1.version === undefined, true, 'and its market step runs on Current, storing no version');
+    // AND IT REPLAYS UNCHANGED: its team's year, rebuilt on a second device, is byte-identical, on a game with no version.
+    const oldPlay = async (token: string, given?: RoomView) => {
+      const me = await t.read({ code: old.code, token });
+      const g = buildTeamGame(given ?? me.room, WC).gameState;
+      return { v: g.setup.marketVersion, r: replayTeamYears(g, 2, me.you?.decisionsByYear, marketByYearForEngine(me.you?.marketByYear)).produced.map(p => json(p.result)) };
+    };
+    const o1 = await oldPlay(oj[1].teamToken);
+    const oRejoin = await t.join({ code: old.code, teamName: 'Oak', role: 'player', token: oj[1].teamToken });
+    const o2 = await oldPlay(oj[1].teamToken, oRejoin.room);
+    eq(o1.v === undefined && o1.r.length === 1 && json(o1.r) === json(o2.r), true,
+      'an older Current room replays its year byte-identical on a second device, its games built with no version');
+
+    // A NEW ROOM FROM BEFORE THE RESCALE: the stamp taken off reads absent (scale 1, the levels it started with), and its
+    // market step stores no scale; which values scale 1 plays is market-new-version-check's job.
+    const preHost = newSessionToken();
+    const pre = await t.createRoom({ hostToken: preHost, seed: '7', yearCount: 2, startingYear: 2027, eventName: 'Pre-rescale',
+      expectedTeams: 2, lines: WC, shocks: [], market: 'high', marketVersion: 'new' });
+    await store.unscale(pre.code);
+    const preRoom = (await t.read({ code: pre.code, token: preHost })).room;
+    eq(preRoom.marketVersion === 'new' && preRoom.marketScale === undefined, true,
+      'a New room created before the rescale, with no stamp stored, reads New with no scale (it keeps the levels it started with)');
+    const pj = [await t.join({ code: pre.code, teamName: 'Elder', role: 'player' }), await t.join({ code: pre.code, teamName: 'Oak', role: 'player' })];
+    for (let i = 0; i < 2; i++) {
+      await t.submit({ code: pre.code, token: pj[i].teamToken, yearNumber: 1, decisions: decisionsToJson(d1),
+        market: { byLine: { WC: { ...base.byLine.WC!, rate: base.byLine.WC!.rate * f[i * 2], newMembers: 0.10 } } } });
+    }
+    await step(t, pre.code, preHost);
+    const py1 = (await t.read({ code: pre.code, token: preHost })).room.marketByYear?.['1'];
+    eq(py1 !== undefined && py1.version === 'new' && py1.scale === undefined, true, 'and its market step runs New with no scale stored (scale 1)');
+  }
+
+  // ---- THE MARKET MODEL ------------------------------------------------
+  //
+  // pr/residual-market: Standard (default) or Residual market, with the market on. A Residual market room is
+  // stored as such, read by every caller, carried on every stored market year with its residual market, built
+  // into every team's game, and replayed byte-identical on a second device; an unknown model, and a Residual
+  // market with the market Off, are refused; an older room — the model taken off its record — reads Standard
+  // and stores no model. Its arithmetic is residual-market-check's job.
+  {
+    const t = transport();
+    const json = (x: unknown) => JSON.stringify(x);
+    const req = (over: Record<string, unknown>) => ({ hostToken: newSessionToken(), seed: '7', yearCount: 2, startingYear: 2027,
+      eventName: 'Model', expectedTeams: 2, lines: WC, shocks: [], market: 'medium' as const, ...over });
+    await rejects(t.createRoom(req({ marketModel: 'remnant' as never })), 'INVALID_REQUEST', 'an unknown market model is refused');
+    await rejects(t.createRoom(req({ market: 'off', marketModel: 'residual' })), 'INVALID_REQUEST',
+      'a Residual market with the market Off is refused');
+    const plainM = await t.createRoom(req({}));
+    eq(plainM.room.marketModel, undefined, 'a room created without a model is Standard (nothing stored)');
+    const stdM = await t.createRoom(req({ marketModel: 'standard' }));
+    eq(stdM.room.marketModel, undefined, 'and so is one created Standard');
+    const host = newSessionToken();
+    const made = await t.createRoom({ ...req({ marketModel: 'residual', yearCount: 3, expectedTeams: 3 }), hostToken: host });
+    const code = made.code;
+    eq(made.room.marketModel, 'residual', 'a Residual market room carries its model');
+    const again = await t.createRoom({ ...req({ marketModel: 'residual', yearCount: 3, expectedTeams: 3 }), hostToken: host });
+    eq(again.reused === true && again.code === code && again.room.marketModel === 'residual', true, 'a retried create returns the same room, still Residual market');
+    const joined = [];
+    for (const n of ['Alpha', 'Bravo', 'Charlie']) joined.push(await t.join({ code, teamName: n, role: 'player' }));
+    eq((await t.read({ code, token: joined[0].teamToken })).room.marketModel, 'residual', 'every team reads the model');
+    eq((await t.read({ code, token: '' })).room.marketModel, 'residual', 'and so does an anonymous caller');
+    const game0 = buildTeamGame((await t.read({ code, token: host })).room, WC).gameState;
+    eq(game0.setup.marketModel, 'residual', "each team's game is built on the room's model");
+    const d1 = decisionsForYear(1, undefined, true);
+    const base = marketLockInputFor(game0, d1, 1)!;
+    const f = [1.00, 1.04, 1.30];
+    for (const y of [1, 2]) {
+      for (let i = 0; i < 3; i++) {
+        await t.submit({ code, token: joined[i].teamToken, yearNumber: y, decisions: decisionsToJson(decisionsForYear(y, undefined, true)),
+          market: { byLine: { WC: { ...base.byLine.WC!, rate: base.byLine.WC!.rate * f[i], newMembers: 0.10, nonRenewal: i === 0 ? 0.05 : 0 } } } });
+      }
+      await step(t, code, host);
+    }
+    const years = (await t.read({ code, token: host })).room.marketByYear!;
+    eq(years['1']?.model === 'residual' && years['2']?.model === 'residual' && !!years['1']?.rm?.WC && !!years['2']?.rm?.WC, true,
+      "every year's stored market step carries the model it ran on and its residual market");
+    ok((years['1']?.result.Charlie?.WC?.secondExitShare ?? 0) > 0, 'the far dearer team loses members through the second exit');
+    ok((years['2']?.rm?.WC?.start ?? 0) > 0, "and last year's residual market carries into the next year's step");
+    const y1M = json(years['1']);
+    for (let i = 0; i < 3; i++) await t.read({ code, token: joined[i].teamToken });
+    eq(json((await t.read({ code, token: host })).room.marketByYear?.['1']), y1M, "year 1's step is stored once and kept");
+
+    // REPLAY: the dearest team's two years on a second device are byte-identical, and differ when built Standard.
+    const C = joined[2];
+    const playM = async (token: string, given?: RoomView, standard = false) => {
+      const me = await t.read({ code, token });
+      const room = given ?? me.room;
+      const g = buildTeamGame(standard ? { ...room, marketModel: undefined } : room, WC).gameState;
+      return replayTeamYears(g, 3, me.you?.decisionsByYear, marketByYearForEngine(me.you?.marketByYear)).produced.map(p => json(p.result));
+    };
+    const firstM = await playM(C.teamToken);
+    const rejoinM = await t.join({ code, teamName: 'Charlie', role: 'player', token: C.teamToken });
+    eq(rejoinM.room.marketModel, 'residual', 'a rejoin reads the model');
+    const secondM = await playM(C.teamToken, rejoinM.room);
+    eq(firstM.length === 2 && json(firstM) === json(secondM), true, 'a second device replays the Residual market years byte-identical');
+    const standardM = await playM(C.teamToken, undefined, true);
+    eq(firstM[0] !== standardM[0] && firstM[1] !== standardM[1], true, 'and the model changes what every year plays (the books grow, losses trend at its own rate)');
+
+    // AN OLDER ROOM: the model taken off the stored record reads Standard, and its market step stores no model.
+    const oldHostM = newSessionToken();
+    const oldM = await t.createRoom({ ...req({ marketModel: 'residual' }), hostToken: oldHostM });
+    await store.unmodel(oldM.code);
+    eq((await t.read({ code: oldM.code, token: oldHostM })).room.marketModel, undefined, 'an older room, with no model stored, reads Standard');
+    const ojM = [await t.join({ code: oldM.code, teamName: 'Elder', role: 'player' }), await t.join({ code: oldM.code, teamName: 'Oak', role: 'player' })];
+    const ogM = buildTeamGame((await t.read({ code: oldM.code, token: oldHostM })).room, WC).gameState;
+    eq(ogM.setup.marketModel, undefined, "and its teams' games are built Standard");
+    for (let i = 0; i < 2; i++) {
+      await t.submit({ code: oldM.code, token: ojM[i].teamToken, yearNumber: 1, decisions: decisionsToJson(d1),
+        market: { byLine: { WC: { ...base.byLine.WC!, rate: base.byLine.WC!.rate * f[i * 2], newMembers: 0.10 } } } });
+    }
+    await step(t, oldM.code, oldHostM);
+    const oy1M = (await t.read({ code: oldM.code, token: oldHostM })).room.marketByYear?.['1'];
+    eq(oy1M !== undefined && oy1M.model === undefined && oy1M.rm === undefined, true, 'and its market step runs Standard, storing no model and no residual market');
   }
 
   // ---- TEAM NUMBERS ------------------------------------------------------
@@ -2047,6 +2400,98 @@ async function main(): Promise<void> {
     await t.join({ code: old2.code, teamName: TEAMS[2], role: 'player' });
     eq(JSON.stringify((await store.stored(old2.code)).byName), JSON.stringify({ [TEAMS[1]]: 1, [TEAMS[0]]: 2, [TEAMS[2]]: 3 }),
       'an older room\'s first join numbers its teams by join order and itself after them, and stores them');
+  }
+
+
+  // ---- TEAM-CHOSEN POOL NAMES (wip/team-chosen-names) ----------------------
+  //
+  // Each team names its own pool at join: trimmed, 3 to 30 characters, unique
+  // in the room regardless of case. The host may rename a team (renameTeam);
+  // the history records it, and the team's handle (`name`) never moves, so its
+  // token, recovery code, viewers and replay are untouched. An older room keeps
+  // its host-set pool name and its teams' names.
+  {
+    const t = transport();
+    const made = await freshRoom(t);
+    const { code, hostToken } = made;
+    eq(made.room.teamPoolNames, true, 'a new room has each team name its own pool');
+    await rejects(t.join({ code, teamName: 'Hb', role: 'player' }), 'INVALID_REQUEST', 'a pool name under 3 characters is refused');
+    await rejects(t.join({ code, teamName: 'x'.repeat(31), role: 'player' }), 'INVALID_REQUEST', 'a pool name over 30 characters is refused');
+    await rejects(t.join({ code, teamName: '   ', role: 'player' }), 'INVALID_REQUEST', 'a blank pool name is refused');
+    const a = await t.join({ code, teamName: '  Harbour Mutual  ', role: 'player', token: newSessionToken() });
+    eq(a.teamName, 'Harbour Mutual', 'the name is trimmed');
+    const thirty = await t.join({ code, teamName: 'y'.repeat(30), role: 'player' });
+    eq(thirty.teamName.length, 30, 'exactly 30 characters is allowed');
+    await rejects(t.join({ code, teamName: 'harbour MUTUAL', role: 'player' }), 'TEAM_TAKEN',
+      'the same name in another case is taken');
+    const back = await t.join({ code, teamName: 'HARBOUR MUTUAL', role: 'player', token: a.teamToken });
+    ok(back.rejoined && back.teamName === 'Harbour Mutual', 'its own player returning with the name in another case rejoins its team');
+    const v = await t.join({ code, teamName: 'harbour mutual', role: 'viewer' });
+    eq(v.teamName, 'Harbour Mutual', 'a viewer may name the team in any case');
+    const b = await t.join({ code, teamName: 'Cedar Valley', role: 'player' });
+
+    // ---- the host's rename ----
+    await rejects(t.renameTeam({ code, token: a.teamToken, teamName: 'Harbour Mutual', newName: 'Bayside Pool' }), 'NOT_HOST',
+      'a team cannot rename itself or another');
+    await rejects(t.renameTeam({ code, token: hostToken, teamName: 'No Such Team', newName: 'Bayside Pool' }), 'TEAM_NOT_FOUND',
+      'renaming a team not in the room is refused');
+    await rejects(t.renameTeam({ code, token: hostToken, teamName: 'Harbour Mutual', newName: 'Bp' }), 'INVALID_REQUEST',
+      'a rename follows the length rule');
+    await rejects(t.renameTeam({ code, token: hostToken, teamName: 'Harbour Mutual', newName: 'CEDAR valley' }), 'TEAM_TAKEN',
+      "a rename to another team's name, in any case, is refused");
+    const before = (await t.read({ code, token: hostToken })).room.editHistory?.length ?? 0;
+    const r = await t.renameTeam({ code, token: hostToken, teamName: 'Harbour Mutual', newName: '  Bayside Pool ' });
+    ok(r.edit?.kind === 'team-renamed' && r.edit.fromName === 'Harbour Mutual' && r.edit.toName === 'Bayside Pool' && r.edit.teamNumber === 1,
+      'the rename returns its history entry: team 1, Harbour Mutual -> Bayside Pool');
+    const hostRoom = (await t.read({ code, token: hostToken })).room;
+    const renamed = hostRoom.teams.find(x => x.name === 'Harbour Mutual');
+    ok(renamed?.displayName === 'Bayside Pool' && renamed.teamNumber === 1,
+      "the team shows the new name, keeps its handle and its number");
+    eq(hostRoom.editHistory?.length, before + 1, 'the change history records the rename');
+    // Field for field: a stored map comes back in its own key order.
+    const sorted = (x: unknown) => JSON.stringify(Object.fromEntries(Object.entries((x ?? {}) as object).sort(([p], [q]) => p.localeCompare(q))));
+    eq(sorted(hostRoom.editHistory?.at(-1)), sorted(r.edit), 'as the entry the call returned');
+    const asPlayer = await t.read({ code, token: b.teamToken });
+    eq(asPlayer.room.teams.find(x => x.name === 'Harbour Mutual')?.displayName, 'Bayside Pool', 'another team sees the new name');
+    eq(asPlayer.room.standings?.teams.find(x => x.name === 'Harbour Mutual')?.displayName, 'Bayside Pool',
+      'and so do the standings (the Market Survey)');
+    eq((await t.renameTeam({ code, token: hostToken, teamName: 'Bayside Pool', newName: 'Bayside Pool' })).edit, undefined,
+      'renaming to the name it shows records nothing');
+    eq((await t.read({ code, token: hostToken })).room.editHistory?.length, before + 1, 'and adds no history');
+    await rejects(t.join({ code, teamName: 'BAYSIDE pool', role: 'player' }), 'TEAM_TAKEN', 'a renamed name is taken, in any case');
+    await rejects(t.join({ code, teamName: 'Harbour Mutual', role: 'player' }), 'TEAM_TAKEN', "and the team's joined name stays its own");
+    eq((await t.join({ code, teamName: 'Bayside Pool', role: 'viewer' })).teamName, 'Harbour Mutual',
+      'a viewer may name the team by its new name');
+
+    // ---- rejoin and replay keep it ----
+    const again = await t.join({ code, teamName: 'Harbour Mutual', role: 'player', token: a.teamToken });
+    ok(again.rejoined && again.room.teams.find(x => x.name === 'Harbour Mutual')?.displayName === 'Bayside Pool',
+      'a rejoin keeps the new name');
+    if (a.recoveryCode) {
+      const moved = await t.reclaimTeam({ code, teamName: 'Bayside Pool', recoveryCode: a.recoveryCode, token: newSessionToken() });
+      eq((await t.read({ code, token: moved.teamToken })).room.teams.find(x => x.name === moved.teamName)?.displayName, 'Bayside Pool',
+        'a team reclaimed on another device keeps the new name');
+    }
+    const g = buildTeamGame({ ...hostRoom, shocks: [] }, WC, 'Bayside Pool').gameState;
+    eq(g.setup.poolName, 'Bayside Pool', "the team's game calls its pool by the team's shown name");
+    eq(buildTeamGame({ ...hostRoom, shocks: [] }, WC).gameState.setup.poolName, hostRoom.poolName, 'with no team in hand, the room\'s pool name');
+    const back2 = await t.renameTeam({ code, token: hostToken, teamName: 'Bayside Pool', newName: 'Harbour Mutual' });
+    eq(back2.edit?.toName, 'Harbour Mutual', 'renaming back to the joined name is recorded too');
+    eq((await t.read({ code, token: hostToken })).room.teams.find(x => x.name === 'Harbour Mutual')?.displayName, undefined,
+      'and clears the rename');
+    eq((await t.join({ code, teamName: 'Bayside Pool', role: 'player' })).rejoined, false, 'which frees the renamed name');
+
+    // ---- an older room keeps everything ----
+    const old = await freshRoom(t);
+    const oldTeam = await t.join({ code: old.code, teamName: 'Old Harbour', role: 'player' });
+    await store.legacyRoom(old.code, 'Old Harbour', 'OH');
+    const oldRoom = (await t.read({ code: old.code, token: old.hostToken })).room;
+    eq(oldRoom.teamPoolNames, undefined, 'an older room carries no teamPoolNames');
+    ok(oldRoom.teams.some(x => x.name === 'OH'), 'and keeps a name the rules would refuse today');
+    const oldBack = await t.join({ code: old.code, teamName: 'OH', role: 'player', token: oldTeam.teamToken });
+    ok(oldBack.rejoined && oldBack.teamName === 'OH', "its team rejoins under that name");
+    eq(buildTeamGame({ ...oldRoom, shocks: [] }, WC, 'OH').gameState.setup.poolName, oldRoom.poolName,
+      "and an older room's games keep its host-set pool name for every team");
   }
 
 }
@@ -2236,6 +2681,26 @@ async function dynamoPasses(): Promise<number> {
       },
       async unmarket(code) {
         await dynamo.doc.send(new UpdateCommand({ TableName: table, Key: headerKey(code), UpdateExpression: 'REMOVE market' }));
+      },
+      async unversion(code) {
+        await dynamo.doc.send(new UpdateCommand({ TableName: table, Key: headerKey(code), UpdateExpression: 'REMOVE marketVersion' }));
+      },
+      async unreset(code) {
+        await dynamo.doc.send(new UpdateCommand({ TableName: table, Key: headerKey(code), UpdateExpression: 'REMOVE decisionReset' }));
+      },
+      async unscale(code) {
+        await dynamo.doc.send(new UpdateCommand({ TableName: table, Key: headerKey(code), UpdateExpression: 'REMOVE marketScale' }));
+      },
+      async unmodel(code) {
+        await dynamo.doc.send(new UpdateCommand({ TableName: table, Key: headerKey(code), UpdateExpression: 'REMOVE marketModel' }));
+      },
+      async legacyRoom(code, from, to) {
+        const id = from ? Object.entries((await header(code)).roster).find(([, e]) => e.name === from)?.[0] : undefined;
+        await dynamo.doc.send(new UpdateCommand({
+          TableName: table, Key: headerKey(code),
+          UpdateExpression: 'REMOVE teamPoolNames' + (id && to ? ' SET roster.#t.#n = :to' : ''),
+          ...(id && to ? { ExpressionAttributeNames: { '#t': id, '#n': 'name' }, ExpressionAttributeValues: { ':to': to } } : {}),
+        }));
       },
     };
     bad += await reached('DynamoDB, in-process', () =>

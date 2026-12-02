@@ -97,7 +97,8 @@
 // ============================================================================
 
 import type { CoverageLine } from '../types/simulation';
-import { DEVELOPMENT_SPEED, DEVELOPMENT_TAIL, SEVERITY_TREND_PER_YEAR, UP_FRONT_TREND } from './pricingParameters';
+import { severityTrendPerYear } from '../utils/marketModel';
+import { DEVELOPMENT_SPEED, DEVELOPMENT_TAIL, UP_FRONT_TREND } from './pricingParameters';
 
 const AGE_STEP_MONTHS = 12;
 
@@ -556,7 +557,7 @@ export const INCURRED_DEVELOPMENT_PATTERN: Patterns = CLOSED.incurred;
 export function upFrontTrendFactor(line: CoverageLine): number {
   if (!UP_FRONT_TREND.enabled) return 1;
   const rows = INCURRED_DEVELOPMENT_PATTERN[line];
-  const g = 1 + SEVERITY_TREND_PER_YEAR[line];
+  const g = 1 + severityTrendPerYear(line);  // SEVERITY_TREND_PER_YEAR in Standard (utils/marketModel)
   let prior = 0, f = 0;
   rows.forEach((r, k) => {
     const reported = 1 / r.ldf;

@@ -465,9 +465,44 @@ export const PRIOR_DEVELOPMENT_DEFAULTS: PerLine<number> = {
 export const ADVERSE_DEVELOPMENT = { enabled: true };
 export type DevelopmentLevel = 'Low' | 'Mid' | 'High';
 export const DEVELOPMENT_LEVELS: readonly DevelopmentLevel[] = ['Low', 'Mid', 'High'];
-/** λ's range per level, a yearly share of each open prior year's outstanding. */
+/**
+ * λ's range per level, a yearly share of each open prior year's outstanding,
+ * drawn evenly (uniform) within it. The same table in every mode that has a
+ * level — a hosted room (simple or advanced), Test player and Edit game;
+ * single player is Off (SOLO_ADVERSE_DEVELOPMENT).
+ *
+ *   Low   0–5%   (mean 2.5%)   was 1–5%   (mean 3%)
+ *   Mid   3–8%   (mean 5.5%)   was 5–15%  (mean 10%)
+ *   High  7–15%  (mean 11%)    was 15–20% (mean 17.5%)
+ *
+ * STILL UNPRICED: no level load — the rate meets development only as it
+ * emerges in the experience (ADVERSE_DEVELOPMENT, above).
+ *
+ * WHY NARROWED (pr/development-ranges): the old Mid and High swamped even 90%
+ * funding. Measured in a 16-team hosted room (the eight player types, two
+ * seats each: Expected, 50% and 55% funding, the 65% defaults, 70%, 75%, 80%
+ * and a 90% team with deep covers), five years, market Medium, NO events, every
+ * line at one level, scenarios 1, 6 and 16. The 90% team's mean combined ratio
+ * and year-5 surplus ÷ opening (no development: 88%, ×2.59–3.05):
+ *
+ *            old ranges                     new ranges
+ *   Low      91–92%  ×2.33–2.66             90–91%  ×2.38–2.73
+ *   Mid      99–100% ×1.63–1.68             94–95%  ×2.09–2.32
+ *   High     109–110% ×0.53–0.83            101–102% ×1.51–1.54
+ *
+ * At the old Mid the 90% team's whole funding margin went to development; at
+ * the old High it LOST 17–47% of its surplus in five quiet years, the 65%
+ * team went below zero in two of the three scenarios (×−0.02 and ×−0.30 at
+ * year 5), the 70% team in one, and every poor-chooser type in all three. With
+ * the new ranges no team of any type goes below zero at any level in these
+ * games; High still takes about two thirds of the growth the 90% team has
+ * with none, and leaves the poor choosers at ×0.25–0.64. Low barely moves
+ * (+0.05 to +0.08 on year-5 surplus ÷ opening, every type). The new High's
+ * mean (11%) sits near the old Mid's (10%), the new Mid's at about twice the
+ * new Low's.
+ */
 export const ADVERSE_DEVELOPMENT_RANGE: Readonly<Record<DevelopmentLevel, readonly [number, number]>> = {
-  Low: [0.01, 0.05], Mid: [0.05, 0.15], High: [0.15, 0.20],
+  Low: [0.00, 0.05], Mid: [0.03, 0.08], High: [0.07, 0.15],
 };
 /**
  * What a game with no level chosen plays, on every line: a hosted room's or a
@@ -475,10 +510,12 @@ export const ADVERSE_DEVELOPMENT_RANGE: Readonly<Record<DevelopmentLevel, readon
  * opens on it), and any harness that sets none. Single player sets every line
  * Off (SOLO_ADVERSE_DEVELOPMENT) and never reads this.
  *
- * ⚠ LOW, WAS MID. At Mid (5-15% of each open prior year's outstanding a year,
- * compounding on what is still open), WC — the long tail — fails in most
- * scenarios within five years. Low (1-5%) is the default a host gets without
- * choosing; Mid and High stay one pick away for a room that wants them.
+ * ⚠ LOW, WAS MID. At Mid (then 5-15% of each open prior year's outstanding a
+ * year, compounding on what is still open), WC — the long tail — failed in
+ * most scenarios within five years. Low (now 0-5%, then 1-5%) is the default a
+ * host gets without choosing; Mid and High stay one pick away for a room that
+ * wants them. pr/development-ranges narrowed all three (above) and kept Low
+ * the default.
  */
 export const ADVERSE_DEVELOPMENT_DEFAULT_LEVEL: DevelopmentLevel = 'Low';
 /** A line's setting on a game's setup: a level, or Off — single player's on every line, and the host's None on a line. */
@@ -717,6 +754,9 @@ export const PRIOR_HISTORY_YEARS = 6;
  *                  the first year, adds none
  *   Non-Renewal    0%
  *   covers         per-claim $19M xs $1M and the aggregate cover 125% / 50%
+ *   asset mix      20% cash / 75% bonds / 5% equities, every year 2021–2026
+ *                  (investmentEngine.preGameAllocation; earned on the
+ *                  average of PRE_GAME_MARKET_DRAWS markets)
  *
  * The history ENDS ON TODAY'S 2026 BOOK: 2026 holds OPENING_BOOK_EXPOSURE
  * exactly, and each year before it is the next year's book over (1 + that
@@ -734,6 +774,22 @@ export const PRIOR_HISTORY_YEARS = 6;
  * to 3% moved the openings a point or two); 2% was chosen. The 65% history
  * left the openings too rich for today's targets, so paid-in capital comes
  * down to bring them back (STARTING_CAPITAL) rather than the targets moving.
+ *
+ * ⚠ THE ASSET MIX, 20 / 75 / 5 (pr/asset-mix-20-75-5). The history held 11%
+ * cash / 89% bonds — the old play default 10/80/10 with its equities taken out
+ * — and play opened on 10/80/10, so the board's portfolio changed the day the
+ * team took over. One mix now runs through the history and into play
+ * (PLAY_DEFAULTS, ASSET_ALLOCATION_DEFAULT): more cash for liquidity and a
+ * token equity holding, the posture of a public-entity pool. Measured (the
+ * Growth chat, aws a509c23b, twenty scenarios, ten years at the play
+ * defaults): against 10/80/10 in play, investment income falls about 5%
+ * (ten-year pool total $93.9M against $99.2M), ten-year surplus growth +243%
+ * against +253%, the year-to-year swing unchanged (4.9 points against 5.0),
+ * and a Large Investment Loss costs about a fifth less ($10.5M against $13.3M
+ * in year 3) — the game's balance does not move. In the history it moves
+ * each scenario's opening by up to about 3% of premium to surplus; the seeds
+ * were KEPT and the bars restated (SCENARIO_OPENING_BARS), rather than
+ * re-picked for a change this size.
  */
 export const PRIOR_BOARD = {
   fundingLevel: 0.65,
@@ -742,6 +798,7 @@ export const PRIOR_BOARD = {
   nonRenewal: 0,
   reinsuranceOption: '$19M xs $1M',
   aggregateCover: 'agg-125-50',
+  assetAllocation: { cashPct: 20, bondsPct: 75, equitiesPct: 5 },
 } as const;
 
 /**
@@ -752,12 +809,16 @@ export const PRIOR_BOARD = {
  * New Members and Non-Renewal stay at 0: a pool that moves its book by
  * default would be making an underwriting decision nobody took. The covers
  * follow the game's offer (COVERS_IN_EVERY_GAME, on): where a cover is not
- * offered the default is None.
+ * offered the default is None. The asset mix is the board's too, 20% cash /
+ * 75% bonds / 5% equities (ASSET_ALLOCATION_DEFAULT reads it), in every mode —
+ * single player, Test player and a hosted room — so the portfolio a team
+ * inherits is the one it starts with.
  */
 export const PLAY_DEFAULTS = {
   fundingLevel: PRIOR_BOARD.fundingLevel,
   reinsuranceOption: PRIOR_BOARD.reinsuranceOption,
   aggregateCover: PRIOR_BOARD.aggregateCover,
+  assetAllocation: PRIOR_BOARD.assetAllocation,
 } as const;
 
 /**
@@ -881,7 +942,7 @@ export const SCENARIOS_THIN_TO_RICH: readonly number[] = [12, 19, 10, 14, 3, 8, 
  * ⚠ HOW THEY WERE CHOSEN (pr/pregame-65; the Growth chat, on aws 80da7011,
  * scripts in its scratchpad). The pre-game as it now stands — the prior board
  * at 65% with its covers and New Members drawn around 5% (PRIOR_BOARD),
- * capital WC /bin/bash, GL .06M, Property .53M (STARTING_CAPITAL) — was run for
+ * capital WC $0, GL $8.06M, Property $8.53M (STARTING_CAPITAL) — was run for
  * every seed 21 to 120,000 (1 to 20 are the scenario numbers' own ids), and
  * each line's opening premium to surplus recorded: year-1 premium at Expected
  * with no cover (atExpectedDecisionSet) over the opening surplus. Every seed
@@ -902,34 +963,58 @@ export const SCENARIOS_THIN_TO_RICH: readonly number[] = [12, 19, 10, 14, 3, 8, 
  * over ten years, and its 2027 rate rises on every line.
  *
  *   The openings, measured on this build (premium to surplus at Expected, no
- *   cover; target, actual, miss — the same with the shocks on or off):
+ *   cover; target, actual, miss — the same with the shocks on or off; * marks
+ *   a scenario outside 5% on a line):
  *
  *   scen  seed    WC                    GL                    Property
- *    12  49651  3.00 3.04  +1.3%   2.30 2.32  +1.0%   1.70 1.70  -0.3%
- *    19  43424  2.92 3.05  +4.4%   2.25 2.16  -3.8%   1.67 1.68  +0.6%
- *    10  90448  2.84 2.72  -4.2%   2.19 2.10  -4.5%   1.65 1.58  -3.9%
- *    14  59909  2.76 2.72  -1.7%   2.14 2.20  +2.8%   1.62 1.55  -4.3%
- *     3  22624  2.68 2.65  -1.3%   2.09 2.07  -1.0%   1.59 1.54  -3.3%
- *     8  20285  2.60 2.61  +0.2%   2.04 1.96  -3.8%   1.57 1.52  -3.2%
- *    15     33  2.53 2.65  +4.9%   1.98 1.91  -3.9%   1.54 1.47  -4.5%
- *    11  25282  2.45 2.39  -2.2%   1.93 1.88  -2.7%   1.52 1.50  -0.9%
- *    20  53781  2.37 2.29  -3.2%   1.88 1.93  +2.5%   1.49 1.56  +4.9%
- *     6  23490  2.29 2.40  +4.8%   1.83 1.89  +3.3%   1.46 1.45  -1.0%
- *     9  99087  2.21 2.10  -4.8%   1.77 1.83  +3.2%   1.44 1.48  +3.0%
- *     5  26126  2.13 2.12  -0.5%   1.72 1.78  +3.5%   1.41 1.45  +2.9%
- *     4  95926  2.05 2.01  -2.2%   1.67 1.72  +3.1%   1.38 1.39  +0.6%
- *     1  12809  1.97 1.97  +0.0%   1.62 1.60  -0.7%   1.36 1.33  -2.3%
- *    18   4800  1.90 1.97  +3.8%   1.56 1.50  -4.3%   1.33 1.37  +3.0%
- *     7  37746  1.82 1.78  -2.0%   1.51 1.57  +4.2%   1.30 1.36  +4.5%
- *    17  60849  1.74 1.72  -1.1%   1.46 1.44  -1.3%   1.28 1.33  +3.9%
- *     2  56435  1.66 1.68  +1.0%   1.41 1.36  -3.4%   1.25 1.24  -0.7%
- *    13  52699  1.58 1.64  +3.8%   1.35 1.33  -1.9%   1.23 1.25  +2.4%
- *    16   9096  1.50 1.53  +2.0%   1.30 1.30  +0.0%   1.20 1.21  +0.6%
+ *   12  49651  3.00 3.07  +2.4%   2.30 2.35  +2.3%   1.70 1.71  +0.6%
+ *   19  43424  2.92 2.94  +0.8%   2.25 2.10  -6.5%   1.67 1.66  -0.7%  *
+ *   10  90448  2.84 2.70  -5.1%   2.19 2.09  -5.0%   1.65 1.58  -4.2%  *
+ *   14  59909  2.76 2.72  -1.6%   2.14 2.20  +2.6%   1.62 1.55  -4.5%
+ *    3  22624  2.68 2.72  +1.3%   2.09 2.11  +0.9%   1.59 1.56  -2.4%
+ *    8  20285  2.61 2.63  +1.1%   2.04 1.97  -3.5%   1.57 1.52  -3.1%
+ *   15     33  2.53 2.65  +5.1%   1.98 1.91  -3.8%   1.54 1.47  -4.5%  *
+ *   11  25282  2.45 2.34  -4.3%   1.93 1.84  -4.6%   1.52 1.49  -1.8%
+ *   20  76975  2.37 2.28  -3.7%   1.88 1.79  -4.7%   1.49 1.50  +0.9%
+ *    6  23490  2.29 2.46  +7.3%   1.83 1.92  +5.4%   1.46 1.47  +0.2%  *
+ *    9  99087  2.21 2.06  -7.0%   1.77 1.79  +1.1%   1.44 1.47  +2.1%  *
+ *    5  26126  2.13 2.17  +1.8%   1.72 1.82  +5.8%   1.41 1.47  +4.1%  *
+ *    4  95926  2.05 1.98  -3.4%   1.67 1.70  +1.7%   1.38 1.38  -0.2%
+ *    1  12809  1.97 1.91  -3.4%   1.62 1.56  -3.4%   1.36 1.31  -3.6%
+ *   18   4800  1.89 1.97  +4.2%   1.56 1.50  -4.0%   1.33 1.37  +3.1%
+ *    7  37746  1.82 1.74  -4.0%   1.51 1.55  +2.3%   1.31 1.35  +3.5%
+ *   17  60849  1.74 1.76  +1.3%   1.46 1.46  +0.4%   1.28 1.34  +4.7%
+ *    2  56435  1.66 1.68  +1.3%   1.41 1.36  -3.3%   1.25 1.24  -0.6%
+ *   13  52699  1.58 1.66  +4.8%   1.35 1.34  -1.2%   1.23 1.26  +3.0%
+ *   16   9096  1.50 1.58  +5.4%   1.30 1.34  +2.8%   1.20 1.23  +2.4%  *
  *
- * ALL TWENTY WITHIN 5% ON EVERY LINE; worst 4.9% (20's Property, then 15's WC).
+ * 13 OF 20 WITHIN 5% ON EVERY LINE; worst 7.3% (6's WC, then 9's WC, 7.0%).
+ * The seeds were chosen with all twenty within 5% (worst 4.9%, 20's Property)
+ * on a history holding about 11% cash / 89% bonds; the prior board's mix
+ * became 20/75/5 (pr/asset-mix-20-75-5), which moves every opening surplus by
+ * up to about 3.6% through the history's investment income — 19, 10, 15, 6,
+ * 9, 5 and 16 now miss by 5.0% to 7.3% on a line. KEPT, not re-picked: the
+ * bars are restated to what they achieve (SCENARIO_OPENING_BARS).
  * Steadiest (score, lower steadier): 11 and 5 at 2.9; least steady 2 at 9.7
  * (a 26% one-year surplus drop) and 13 at 7.8 — 13's seed before was far less
  * steady (30.1, a 66% drop, a hosted line-year below zero).
+ *
+ * ⚠ SLOT 20 RE-PICKED (pr/named-scenarios): its seed 53781 became the named
+ * scenario Test Seed (NAMED_SCENARIOS), and slot 20 took 76975, searched on
+ * today's pre-game (the 20/75/5 mix, the prior board at 65%) by
+ * scripts/probes/scenario-seed-{search,play}.mts. Of seeds 21 to 120,000 (the
+ * slots' seeds and the named ones skipped), 351 open within 5% of slot 20's
+ * targets on every line; all 351 played ten years, single player (its own
+ * catalogue shocks) and a hosted room at development Low on slot 20's drawn
+ * schedule, at the play defaults. None drops its 2027 rate; 68 take a line
+ * below zero and are out; of the 283 left, 203 draw at least two events in
+ * single player, as the slots were chosen. 76975 is the steadiest of those 203
+ * on a composite of the same measures (100 x the combined ratio's yearly
+ * spread, 20 x the largest one-year surplus fall over the opening, 2 x loss
+ * runs over three years): 3.27 against 53781's 6.25 and a median of 8.49 —
+ * combined ratios 92-104% solo and 97-107% hosted, no loss run, the largest
+ * one-year surplus fall 0.7% of the opening, 2027 rates up 4.1% WC, 6.9% GL
+ * and 5.5% Property. Still 13 of 20 within 5% on every line (53781 was too).
  *
  * Before pr/pregame-65 (chosen at capital .0M / 2.0M / 2.5M, the prior
  * board at Expected with no cover, flat 2% growth): 12 14953, 19 17909,
@@ -938,20 +1023,46 @@ export const SCENARIOS_THIN_TO_RICH: readonly number[] = [12, 19, 10, 14, 3, 8, 
  * 13 14577, 16 2812 (16 of 20 within 5%; worst 13's WC, +10.4%).
  */
 export const SCENARIO_SEEDS: Readonly<Record<number, number>> = {
-  12: 49651, 19: 43424, 10: 90448, 14: 59909, 3: 22624, 8: 20285, 15: 33, 11: 25282, 20: 53781, 6: 23490,
+  12: 49651, 19: 43424, 10: 90448, 14: 59909, 3: 22624, 8: 20285, 15: 33, 11: 25282, 20: 76975, 6: 23490,
   9: 99087, 5: 26126, 4: 95926, 1: 12809, 18: 4800, 7: 37746, 17: 60849, 2: 56435, 13: 52699, 16: 9096,
+};
+
+/**
+ * THE NAMED SCENARIOS (pr/named-scenarios) — fixed seeds offered BY NAME
+ * wherever a scenario is chosen (the host's room setup, Test player's setup,
+ * single player's picker), outside the twenty designed slots: no design target,
+ * not in SCENARIOS_THIN_TO_RICH, never the setup screens' random pick. Their
+ * ids "21" and "22" are internal — a room's seed and an instance's `scenario`
+ * — and are never shown; every screen and export shows the name
+ * (utils/scenarios.scenarioName).
+ *
+ *   21  Staff Retreat  seed 82670 — added as given, not re-checked.
+ *   22  Test Seed      seed 53781 — slot 20's seed until pr/named-scenarios,
+ *                      kept under its own name when slot 20 took a new one.
+ */
+export const NAMED_SCENARIOS: Readonly<Record<number, { name: string; seed: number }>> = {
+  21: { name: 'Staff Retreat', seed: 82670 },
+  22: { name: 'Test Seed', seed: 53781 },
 };
 
 /**
  * THE OPENINGS' BARS — read by scenarios-check section 5 and by nothing in the
  * game: every line within this of its design target, and this many scenarios
  * within 5% on all three lines. What the seeds above achieve on this build:
- * worst miss 4.9% (scenario 20's Property) and all 20 (pr/pregame-65). Were
+ * worst miss 19.64% (scenario 10's WC) and 1 (scenario 16, at 4.99%)
+ * (wip/cover-price-double: the prior board's history pays the doubled cover
+ * price, COVER_PRICE_FACTOR, so every opening surplus falls $0.02M to $0.05M a
+ * line and every premium to surplus rises 0.10% to 0.24%; the seeds kept, by
+ * decision — NOT temporary). The bar sits at 19.8%, about a fifth of a point
+ * over the worst, so a further move of any size shows; the 5% leg at 1 holds
+ * scenario 16, which a further rise of 0.01% in its WC ratio would lose.
+ * Were 19.8% and 0, the bar 20% (pr/round-paid-in-capital: the round paid-in
+ * capital, WC $2M from $0, lifted every WC opening about $2.4M); 7.3% and 13 (pr/asset-mix-20-75-5, the bar 7.5%); 4.9% and all 20 (pr/pregame-65);
  * 10.5% and 16 with the seeds before (pr/seed-switch); 18.5% and 4,
  * temporarily, while the openings stood as the fixed ALAE load left them
  * (pr/alae-load); 12% and 18 before that.
  */
-export const SCENARIO_OPENING_BARS = { worstMiss: 0.05, within5: 20, temporary: false } as const;
+export const SCENARIO_OPENING_BARS = { worstMiss: 0.198, within5: 1, temporary: false } as const;
 
 /**
  * EACH LINE'S THINNEST AND RICHEST DESIGN TARGET, PREMIUM TO SURPLUS — the
@@ -1053,7 +1164,23 @@ export const SCENARIO_PREMIUM_TO_SURPLUS: PerLine<Readonly<Record<number, number
  * the 1.0 guardrail (0.90 at its richest). $15M (shipped briefly, f096e1a)
  * kept every designed margin above the floor at the cost of two more drops.
  */
-export const STARTING_CAPITAL: PerLine<number> = { WC: 0, GL: 8_060_000, Property: 8_530_000 };
+export const STARTING_CAPITAL: PerLine<number> = { WC: 2_000_000, GL: 8_000_000, Property: 8_500_000 };
+// ⚠ WC $2.0M, GL $8.0M, PROPERTY $8.5M (pr/round-paid-in-capital), FROM $0 /
+// $8.06M / $8.53M — ROUND FIGURES, BY DECISION. The figures below were solved
+// to land today's seeds on target on average, to the ten thousand; a pool's
+// paid-in capital is a round sum, and WC's $0 (the solve wanted below zero)
+// read as a pool that paid nothing in. The seeds were KEPT. Year 1's premium
+// does not move (pricing reads no surplus); the opening surplus does, with the
+// six pre-game years' investment income on the difference: WC +$2.31M to
+// +$2.47M, GL -$0.07M, Property -$0.04M. WC's premium to surplus falls 10% to
+// 18%, GL's and Property's rise under 0.6%. 0 of the twenty now open within 5%
+// of target on every line (13 before), worst 19.8% (scenario 10's WC, 2.70 ->
+// 2.28 against 2.84); Test Seed opens 17.2% under slot 20's WC target and
+// Staff Retreat 13.5% under slot 7's (its nearest). scenarios-check's bars
+// (SCENARIO_OPENING_BARS) and the openings record (SCENARIO_OPENINGS_v7) were
+// restated to that; scripts/probes/paid-in-capital-openings.mts lists each.
+// (Since restated again, wip/cover-price-double: the pre-game pays the doubled
+// cover price — record SCENARIO_OPENINGS_v8, worst 19.64%, 1 within 5%.)
 // ⚠ WC $0, GL $8.06M, PROPERTY $8.53M (pr/pregame-65), DOWN FROM $3.0M /
 // $12.0M / $12.5M. The prior board's 65% funding (PRIOR_BOARD) earns a margin
 // every pre-game year, which left the openings too rich for today's design
@@ -1515,15 +1642,28 @@ export const ROUTINE_LARGE_LOSSES = { enabled: false };
 export const FLAT_PRE_GAME = { enabled: false };
 
 /**
- * THE PRE-GAME'S MARKET — THE AVERAGE OF 10 DRAWS, ON CASH AND BONDS ONLY.
+ * THE PRE-GAME'S MARKET — THE AVERAGE OF 10 DRAWS.
  *
  * Each simulated pre-game year's market is the average of this many markets,
  * each drawn as a played year's is, every one from the game's seed on its own
  * labelled stream (`pregame_invest_0` to `_9`), so a replay is identical. The
- * pre-game holds CASH AND BONDS ONLY: the default allocation with equities
- * removed and the rest scaled up to 100% (about 11% cash, 89% bonds —
- * investmentEngine.preGameAllocation). The played years keep the default
- * allocation, equities included, and draw one market each, as before.
+ * pre-game holds the prior board's mix, 20% cash / 75% bonds / 5% equities
+ * (PRIOR_BOARD.assetAllocation, investmentEngine.preGameAllocation). The
+ * played years hold the same mix by default and draw one market each, as
+ * before.
+ *
+ * ⚠ THE HISTORY'S EQUITIES EARN THE SAME AVERAGE (pr/asset-mix-20-75-5). It
+ * held cash and bonds only — about 11% / 89%, the old default without its
+ * equities — and that was deliberate: one equity-bearing market a year was
+ * most of the opening's scatter (below). The averaging was never cash-and-
+ * bonds only: every draw draws all three classes (simulateMarketReturns), and
+ * the average is taken per class, so the 5% equity holding earns the mean of
+ * the ten equity draws on the same streams — an equity return with an SD of
+ * about 18.25% / √10 ≈ 5.8% a year rather than 18.25%. Nothing about the
+ * draws changes: the same ten streams, the same draws in the same order, the
+ * cash and bond figures identical; only the portfolio weights do. 5% of a
+ * ±5.8% return keeps the history's equity luck to about ±0.3% of invested
+ * assets a year, so the loss history still gives each scenario its character.
  *
  * ⚠ WHY: with the prior board's margin set on the designed history, the
  * opening carries the pre-game's whole luck, and one equity-bearing market a
@@ -2123,6 +2263,30 @@ export const REINSURANCE_OPTIONS: PerLine<readonly ReinsuranceOption[]> = {
  * these odds — fewer where little is scheduled, none where nothing is.
  */
 export const T_COVER_FREQUENCY: Readonly<Record<'Low' | 'Mid' | 'High', number>> = { Low: 0.075, Mid: 0.0525, High: 0.0225 };
+
+/**
+ * THE PRICE OF COVER, x 2 (wip/cover-price-double) — ONE FACTOR ON EVERY COVER'S
+ * PRICE: the per-occurrence layers (tCoverPrice, the table above and its 30M /
+ * 40M multipliers) and the aggregate covers (aggregateCover.aggregateCoverQuote's
+ * expected recovery x load), in every scenario and mode. The factor applies in
+ * EVERY YEAR — the prior board's pre-game history (every history year) as well as
+ * the played years — so the openings carry the doubled price the board paid for
+ * its cover, and the scenarios' opening bars and openings baseline are restated
+ * to what the seeds now achieve (scenario seeds unchanged). Recoveries,
+ * attachments, limits and everything else are untouched — only what a team pays.
+ * What the Decisions page, the Rate Indication and the statements show is the
+ * doubled price, the same figure the engine charges.
+ *
+ * WHY: once GL and Property carry large claims, cover at the table's price was
+ * too clear a choice — in a hosted test of fifteen teams over five years, a team
+ * with cover finished far ahead of one without in every game with an event, and
+ * gave up little in a quiet one. Doubling the price makes cover cost more in
+ * quiet years, so going without it is a real decision. Change the factor here;
+ * nothing else needs to move.
+ */
+export const COVER_PRICE_FACTOR = { factor: 2.0 };
+/** The factor on a cover's price in `yearNumber`: COVER_PRICE_FACTOR in every year — the prior board's history and the played years alike. */
+export const coverPriceFactorFor: (yearNumber: number) => number = () => COVER_PRICE_FACTOR.factor;
 export const T_COVER_30M_MULTIPLIER = 1.25;
 export const T_COVER_40M_MULTIPLIER = 1.2;
 
@@ -2469,6 +2633,92 @@ export const R_MODEL = {
 } as const;
 
 /**
+ * THE GAME'S SHOCK MAP — the R model's (R_MODEL.shockMap, kept as supplied)
+ * with two rows changed (pr/legislation-step). Every reader of an event's A /
+ * T / R levels reads this, through shockLosses.eventLines: the engine, the
+ * expected-cost pricing, the covers, the Year Walkthrough and the event card.
+ *
+ *   Legislation (Legislation Change)   GL  A Mid  T –     R High
+ *                                  now GL  A –    T High  R –
+ *   WC Reform (Workers Comp Legis.)    WC  A High T –     R Mid
+ *                                  now WC  A High T –     R –
+ *
+ * ONE-TIME, IN THE EVENT YEAR: Legislation Change brings one High GL large
+ * claim (SHOCK_T_CLAIM_RANGE, $7–40M, grown by shockCostFactor) instead of its
+ * surge; WC Reform keeps its WC surge. CONTINUOUS: neither keeps its R (the
+ * three-year fading reserve strengthening); EVENT_DEVELOPMENT_STEP replaces it.
+ *
+ * WHY: the R made the cost of a law change a few years' strengthening that
+ * then faded, which reads as a passing storm, not a change in the law. A law
+ * change is felt as one landmark claim the year it lands (a verdict under the
+ * new law, Legislation Change) or a dearer year of ordinary claims (a new fee
+ * schedule, WC Reform), and then as older claims that keep costing more for
+ * the rest of the game (the step). Measured (scenario 6, five years, Medium
+ * market, development Low, a 65% team with no covers, year-5 surplus against
+ * no events): Legislation Change in year 2 cost $33.8M before (one-time 5.6 +
+ * strengthening 28.2) and $42.9M after (claim 35.8 + step 7.1) — that draw's
+ * claim is near the top of the range; with covers $31.7M → $33.4M; in year 4
+ * $37.0M → $29.0M. WC Reform in year 2 $28.0M → $22.4M, in year 4 $31.9M →
+ * $25.3M. No team went below zero in any single-event schedule. The test's
+ * runs, and the harness that played them, are on the tools/simulations branch
+ * (scripts/simulations/event_design_matrix.py).
+ */
+type ShockMapRow = readonly [string, string, string, string, string];
+const SHOCK_MAP_CHANGES: Readonly<Record<string, ShockMapRow>> = {
+  'Legislation|GL': ['Legislation', 'GL', 'None', 'High', 'None'],
+  'WC Reform|WC': ['WC Reform', 'WC', 'High', 'None', 'None'],
+};
+export const GAME_SHOCK_MAP: readonly ShockMapRow[] = R_MODEL.shockMap.map(
+  r => SHOCK_MAP_CHANGES[`${r[0]}|${r[1]}`] ?? r);
+
+/**
+ * THE DEVELOPMENT STEP (pr/legislation-step) — Legislation Change and WC
+ * Reform, from the year the event fires to the end of the game, raise their
+ * line's adverse development range by `step` at BOTH ends: on top of the
+ * level set each year (simple, advanced or Edit game — the λ drawn from
+ * ADVERSE_DEVELOPMENT_RANGE), the line's open prior years take `step` more of
+ * their outstanding each year. It enters as the shock development rate does
+ * (resolveShockYear's rRate, on the same base as λ) and is attributed to the
+ * firing that brought it, so the event's record carries its cost.
+ *
+ *   step   +2 points a year on the line, from the event year on, never fading
+ *   cap    +3 points in total on a line: steps from more than one event on a
+ *          line add (a host can schedule one twice; the catalogue can fire it
+ *          twice), but no further than this
+ *   lines  Legislation → GL, WC Reform → WC (the lines their map rows name)
+ *
+ * UNPRICED: once an event is in force the rate is struck from the shock-free
+ * shadow (SHOCK_FREE_PRICING), which never fires one, so the step never
+ * reaches a rate — the pool pays it from surplus, as it paid the R.
+ *
+ * WHY 2 POINTS (chosen from a test of 2 and 3 points): the step costs $3.5–
+ * 4.1M of year-5 surplus per point when the event fires in year 2, $1.7–2.3M
+ * in year 4 (scenario 6, five years, development Low, a 65% team with no
+ * covers). At 2, one-time effect and step together cost about what the event
+ * cost with the fading R — Legislation Change in year 2 $33.4M against $31.7M
+ * for a 65% team with covers; WC Reform in year 2 $22.4M against $28.0M with
+ * none — and the step's share ($7.1M and $8.2M of those) keeps growing the
+ * longer the game runs after the event, where the R stopped after three
+ * years. At 3 the step costs half as much again ($10.8M and $12.3M).
+ *
+ * WHY A 3-POINT CAP: a second event on the same line adds one more point at
+ * most, so a doubled event costs more than a single one but its continuing
+ * cost stays bounded for the rest of the game. Measured with Legislation
+ * Change in year 2 and Social Inflation in year 3 both stepping GL (the test
+ * stepped Social Inflation too; the game does not): $65.7M capped at 3,
+ * $69.0M uncapped at 2 points each, $76.3M uncapped at 3 points each.
+ */
+export const EVENT_DEVELOPMENT_STEP: {
+  readonly enabled: boolean; readonly step: number; readonly cap: number;
+  readonly lines: Readonly<Record<string, readonly string[]>>;
+} = {
+  enabled: true,
+  step: 0.02,
+  cap: 0.03,
+  lines: { Legislation: ['GL'], 'WC Reform': ['WC'] },
+};
+
+/**
  * SHOCKS PER YEAR — the catalogue's expected events a year (stable-scenarios
  * commit 5). Every one of the twelve probabilities is scaled by the same
  * factor, SHOCKS_PER_YEAR / their total (0.3 / 0.432 = 0.694), so the relative
@@ -2791,6 +3041,355 @@ export const MARKET_OUTSIDE_QUALITY = 'same mix' as const;
  */
 
 // ============================================================================
+// MARKET VERSION — Current / New (the host's choice at room setup).
+//
+// Current plays exactly as the market above. New is the reworked market, held
+// behind the host's option so it can be played on review before it becomes the
+// default. A room stored before the option existed reads Current; Single player
+// and Test player have no market and are unchanged in every version.
+//
+// ⚠ WHY A NEW VERSION: measured by the lever-test chat (November 2026, read-only
+// scratch copies of aws 7a10537; hosted rooms of six teams played through the
+// real local transport, two test seats at a rate offset −20% … +30% against four
+// at 0%, five years, seeds 82670 / 88719 and scenarios 20, 16 and 1, events off
+// and on), TODAY'S MARKET PAYS FOR OVERPRICING AT EVERY SETTING: the dearer the
+// test seats, the more surplus they ended with, because the 15% leaver cap
+// saturates and the 50% fade erases the selection within two years. The New
+// version makes leaving stronger and more selective, keeps the selection longer,
+// and holds part of each team's admin fixed (25%, MARKET_NEW_FIXED_ADMIN) so a shrinking book carries some of its
+// overheads — so a team's surplus peaks near the indicated rate, not above it.
+//
+// THE MARKET STILL COMPARES WHOLE RATES, cover included: no reinsurance change.
+// ============================================================================
+
+export type MarketVersion = 'current' | 'new';
+export const MARKET_VERSIONS: readonly MarketVersion[] = ['current', 'new'];
+/**
+ * NEW IS THE ONLY VERSION FOR NEW ROOMS (pr/market-new-only): every room created
+ * plays New, and the host is no longer offered a choice. A room created before
+ * this — stored with no version — still reads Current and plays on unchanged;
+ * the Current code path stays for those rooms. (It was the host's choice,
+ * default Current.)
+ */
+export const MARKET_VERSION_DEFAULT: MarketVersion = 'new';
+
+export interface MarketNewLevel {
+  /** The pair's pull, k × (pair gap − 1%)², per line. */
+  readonly k: PerLine<number>;
+  /**
+   * The bucket power m: the five risk buckets are widened in log space, each
+   * (raw ÷ 1.02)^m, renormalised so the even mix still averages 1.00.
+   */
+  readonly bucketPower: number;
+  /** The average leaver at a 10%+ pair gap (1 − m × 0.20, on the widened buckets). */
+  readonly fullSkewMean: number;
+  /** A team's willing leavers are capped at this share of its book a year. */
+  readonly leaverCap: number;
+  /** The book risk moves this share of the way back to 1.00 each year, before the moves. */
+  readonly bookRiskFade: number;
+}
+
+/**
+ * THE NEW VERSION'S VALUES, BY LEVEL — the lever-test chat's final softened
+ * values. Every figure below is from its measurements (setup above); S(x) is the
+ * test seats' year-5 surplus ÷ opening surplus at a rate offset x, seed 82670,
+ * events off, with the fixed admin (MARKET_NEW_FIXED_ADMIN) on.
+ *
+ * k: today's Medium k (WC 0.600 / GL 0.618 / Property 0.617) × 2 at Low, × 3.5 at
+ * Medium and × 6 at High. Measured: with half the admin fixed, Medium needed k
+ * × 3.5 (with a wider selection and a slower fade, below) before raising rates
+ * stopped paying; × 2 at Low leaves a gentle market (peak at +10%); × 6 at High
+ * met every target on every seed.
+ *
+ * bucketPower / fullSkewMean: Low 1.25 → 0.75, Medium 1.75 → 0.65, High 2.25 →
+ * 0.55 (today 0.90 / 0.80 / 0.70 on unwidened buckets). The 50%-fixed version
+ * first needed selection × 2.25 at Medium; softened to 1.75 (average leaver 0.65)
+ * the targets still held within +15% on all seeds: S at −15% 0.70, 0% 1.73, +5%
+ * 2.15, +10% 2.04, +15% 1.54 (peak +5%).
+ *
+ * leaverCap: 20% / 25% / 30% (today 15% at every level, where it saturates).
+ * Medium was kept at 25% rather than 30%, accepting the far-end miss on
+ * scenarios 16 and 1 with events on (S(+25) 1.01 against 0.88; 0.96 against
+ * 0.77).
+ *
+ * bookRiskFade: 35% / 25% / 20% (today 50%, which cleared a lost-quality book in
+ * 2–3 years and so erased the selection's cost).
+ *
+ * High, seed 82670 events off: S 1.72 at −15%, 2.04 at 0%, 1.22 at +15%, 0.84 at
+ * +25%. In a realistic sixteen-team room the New version moved 10.6% (Medium) /
+ * 13.9% (High) of the room's members over five years against 4.4% today; the
+ * team priced at 90% funding lost 66–73% of its book.
+ */
+export const MARKET_NEW_SCALE_1: Readonly<Record<Exclude<MarketLevel, 'off'>, MarketNewLevel>> = {
+  low: { k: { WC: 1.200, GL: 1.236, Property: 1.234 }, bucketPower: 1.25, fullSkewMean: 0.75, leaverCap: 0.20, bookRiskFade: 0.35 },
+  medium: { k: { WC: 2.100, GL: 2.163, Property: 2.160 }, bucketPower: 1.75, fullSkewMean: 0.65, leaverCap: 0.25, bookRiskFade: 0.25 },
+  high: { k: { WC: 3.600, GL: 3.708, Property: 3.702 }, bucketPower: 2.25, fullSkewMean: 0.55, leaverCap: 0.30, bookRiskFade: 0.20 },
+};
+
+/**
+ * THE LEVELS RESCALED (pr/market-level-rescale) — the New version's table for
+ * rooms created from this change on (scale 2). The table above (scale 1) is
+ * kept exactly as it was: a New-version room created before the rescale stores
+ * no scale and keeps playing it, today's High included.
+ *
+ *   Low     unchanged (scale 1's Low).
+ *   Medium  NEW, halfway between Low and scale 1's Medium on every setting:
+ *           k × 2.75 of the original Medium base (WC 0.600 / GL 0.618 /
+ *           Property 0.617 → 1.650 / 1.700 / 1.697), the average leaver at a
+ *           10%+ gap 0.70 (bucket power 1.5), cap 22.5%, fade 30%.
+ *   High    scale 1's Medium (k × 3.5; 0.65; 25%; 25%).
+ *   Scale 1's High (k × 6; 0.55; 30%; 20%) is dropped for new rooms.
+ *
+ * ⚠ WHY: three levels whose best price steps up from High to Low. Measured by
+ * the spiral-test chat (November 2026; scratch switches on aws 7af0fc6, nothing
+ * committed; fixed admin 25% throughout). The rate curve — six-team rooms, two
+ * test seats at the offset against four at 0%, five years, three lines, events
+ * off; the seats' year-5 surplus ÷ opening — peaks at:
+ *   Low     +15% on Staff Retreat (82670), Test Seed (53781), scenario 20
+ *           (76975) and scenario 16; +10% on scenario 1. +15% minus 0%:
+ *           +0.74 / +0.98 / +0.89 / +0.68 / +0.74.
+ *   Medium  +10% on all five. +15% minus 0%: +0.37 / +0.55 / +0.44 / +0.37 /
+ *           +0.35; +10% beats +5% by 0.12–0.18.
+ *   High    +5% on four; scenario 16 ties +5% and +10%. +15% minus 0%:
+ *           −0.03 / +0.08 / −0.03 / +0.04 / −0.05.
+ * −15% is the same at every level (−0.22 to +0.37 by seed): the level changes
+ * only the dear side. In the realistic rooms (WC only, scenario 4, no events,
+ * adverse development None / None / Low / Low / Mid, eight room codes), first
+ * place moves up the price scale as the level softens:
+ *   five teams 45 / 55 / 65 / 75 / 85%, 2031 surplus $M (first):
+ *     High    14.4 / 22.7 / 27.9 / 27.8 / 22.0 (65% 3, 75% 5)
+ *     Medium  14.3 / 22.2 / 28.1 / 30.6 / 27.8 (75% 8)
+ *     Low     13.9 / 21.7 / 28.2 / 32.8 / 34.0 (85% 7, 75% 1)
+ *   the 85% team kept 39% / 48% / 62% of its book (combined 141.8% / 128.5% /
+ *   116.2%);
+ *   a realistic 15-team room (every team keeping both covers): first place
+ *     High 70–80% (80% 4, 75% 3, 70% 1); Medium 80% 5, 85% 3; Low 85% 8.
+ */
+export const MARKET_NEW: Readonly<Record<Exclude<MarketLevel, 'off'>, MarketNewLevel>> = {
+  low: MARKET_NEW_SCALE_1.low,
+  medium: { k: { WC: 1.650, GL: 1.700, Property: 1.697 }, bucketPower: 1.5, fullSkewMean: 0.70, leaverCap: 0.225, bookRiskFade: 0.30 },
+  high: MARKET_NEW_SCALE_1.medium,
+};
+
+/** Which table a New-version room plays: 1 (absent — every room created before the rescale) or 2 (MARKET_NEW). */
+export type MarketNewScale = 1 | 2;
+/** The scale a New-version room is stamped with when it is created. */
+export const MARKET_NEW_SCALE_CURRENT: MarketNewScale = 2;
+export const MARKET_NEW_BY_SCALE: Readonly<Record<MarketNewScale, Readonly<Record<Exclude<MarketLevel, 'off'>, MarketNewLevel>>>> = {
+  1: MARKET_NEW_SCALE_1,
+  2: MARKET_NEW,
+};
+
+/**
+ * FIXED ADMIN AT 25% (pr/market-fixed-admin-25; it was 50%). The fixed part is a
+ * quarter of each team's year-1 admin dollars on the line, still growing 3% a
+ * year, at every level (Low / Medium / High), with k and every other market
+ * setting unchanged.
+ *
+ * ⚠ WHY 25%: it eases a shrinking team's admin. ACCEPTED, knowingly: moderate
+ * overpricing (about 75–80% funding) can come out ahead, and +15% beats 0% by
+ * up to 0.08 on two seeds. Measured by the spiral-test chat (November 2026;
+ * scratch switches on aws 7af0fc6, nothing committed; New, Medium, eight room
+ * codes per room, WC only, scenario 4, no events, adverse development
+ * None / None / Low / Low / Mid):
+ *   five teams 45 / 55 / 65 / 75 / 85% (New Members 10%), 2031 surplus $M:
+ *     50%  17.0 / 24.9 / 29.0 / 27.5 / 19.5 (65% first 8 of 8)
+ *     25%  14.4 / 22.7 / 27.9 / 27.8 / 22.0 (65% first 3, 75% first 5)
+ *     the 85% team: admin 30.0% → 25.1%, combined 146.6% → 141.8%, book kept
+ *     39% either way (the fixed share moves cost, not members);
+ *   fifteen teams, a realistic mix, every team keeping both covers: first
+ *     place 70–75% 7 of 8 and 80% 1 at 50%; 70–75% 4 and 80% 4 at 25%; the 85%
+ *     team admin 23.5% → 21.8%, combined 120.0% → 118.4%;
+ *   the rate curve, six-team setting (two seats at the offset, four at 0%),
+ *     events off, +15% minus 0% (test seats' year-5 surplus ÷ opening):
+ *     82670 −0.17 → −0.03; 88719 −0.22 → −0.04; scenario 20 −0.10 → +0.08;
+ *     scenario 16 −0.07 → +0.04; scenario 1 −0.19 → −0.05; fifteen-team
+ *     setting 82670 −0.32 → −0.16, scenario 20 −0.35 → −0.16. The peak stays
+ *     at +5% (scenario 16 ties +5% and +10% at 25%); −15% falls by 0.12–0.19.
+ * Medium k × 4 would have restored every seed (margin 0.08) and was not
+ * adopted; at 20% no version kept a middle team (65–75%) first in the 15-team
+ * room.
+ *
+ * THE ORIGINAL TEXT, AT 50%:
+ *
+ * FIXED ADMIN — New-version rooms with the market on ONLY. Each team's admin
+ * booked on a line is `share` × its year-1 admin dollars on that line, grown
+ * `trend` a year from year 1, plus (1 − share) × this year's admin as a share of
+ * premium (today's), and then the year's admin overrun as today. The member
+ * charge is unchanged: the rate still prices admin as a share of premium.
+ *
+ * Measured (lever-test chat): with all admin a share of premium, a team that
+ * shrinks sheds its overheads with its book, so overpricing costs nothing; with
+ * half fixed, a book lost to price leaves its fixed half behind. Applied to
+ * every game it rewards growth in single player (+0.45 of surplus for New
+ * Members 10% against 0%), so it is held to market rooms. Putting the fixed part
+ * into the charge itself was rejected: it reopens the loophole (a shrinking
+ * book's rate rises with its fixed admin). 3% a year is the expense trend.
+ */
+export const MARKET_NEW_FIXED_ADMIN = { share: 0.25, trend: 0.03 } as const;
+
+/**
+ * INTAKE QUALITY 0.95 — New-version market rooms only (pr/market-new-intake,
+ * then pr/market-new-intake-095). The members a team TAKES IN arrive at a fixed
+ * quality, 0.95: SLIGHTLY better than average, not the leavers' much better
+ * quality. Introduced at 1.00 (the text below); set to 0.95 so a growing team
+ * keeps a modest benefit from the members it wins.
+ *
+ * ⚠ WHY 0.95, measured by the lever-test chat (November 2026; scratch switches,
+ * nothing committed; eight room codes averaged, WC only, scenario 4, New
+ * Members 10%, Non-Renewal 0%, default covers, New at Medium, no events,
+ * adverse development None / None / Low / Low / Mid). 2031 surplus, $M:
+ *   five teams 45 / 55 / 65 / 75 / 85%:
+ *     inherited 31.2 / 27.8 / 28.0 / 25.4 / 19.2 (45% first 8 of 8)
+ *     1.00      15.4 / 23.6 / 28.3 / 27.1 / 19.5 (65% first 7 of 8, 75% 1)
+ *     0.97      16.3 / 24.4 / 28.7 / 27.3 / 19.5 (65% first 8 of 8)
+ *     0.95      17.0 / 24.9 / 29.0 / 27.5 / 19.5 (65% first 8 of 8)
+ *     0.90      18.6 / 26.3 / 29.8 / 27.8 / 19.6 (65% first 8 of 8)
+ *   three teams 35% / Expected / 85%:
+ *     inherited 19.8 / 18.1 / 14.9 (35% first 7 of 8)
+ *     1.00       5.7 / 18.2 / 14.8 (Expected first 8 of 8)
+ *     0.95       7.3 / 19.6 / 15.2 (Expected first 8 of 8)
+ *     0.90       8.9 / 21.0 / 15.6 (Expected first 8 of 8)
+ * At 0.95 the middle team is first in 16 of 16 room codes; the cheapest team
+ * trails it by at least $11.2M in every code; the 65% team leads the next by
+ * at least $3.2M (0.90: $2.6M). Losses per $100 in 2031 fall slightly for the
+ * growing teams (45%: 2.91 at 1.00, 2.87 at 0.95); the 85% team, which takes
+ * almost no one in, is unchanged (combined ratio 147%).
+ *
+ * THE INTRODUCTION AT 1.00 (pr/market-new-intake):
+ * The members a team TAKES IN — price leavers from dearer teams and outside
+ * members — arrive at average quality: book-risk effect 1.00, whatever the
+ * leavers' quality was at the team they left. The losing team still loses its
+ * better-than-average members (the leavers' tilt, MARKET_NEW fullSkewMean), so
+ * its book risk rises as before. Current-version rooms keep inherited quality.
+ *
+ * ⚠ WHY: with inherited quality the cheapest team rode free. It took the dearer
+ * teams' best risks AND spread its fixed admin over a fast-growing book.
+ * Measured by the lever-test chat (November 2026; scratch switches on aws
+ * 9a21b74, nothing committed): a realistic hosted room — WC only, scenario 4,
+ * five teams at 45 / 55 / 65 / 75 / 85% funding, New Members 10%,
+ * Non-Renewal 0%, default covers, New at Medium, no events, adverse
+ * development None / None / Low / Low / Mid — eight room codes averaged:
+ *   - today's New: the 45% team first in 8 of 8 (2031 surplus $31.2M; WC book
+ *     risk 0.879, the best in the room), 65% $28.0M, 85% last ($19.2M);
+ *   - intake at average: the 65% team first in 7 of 8 (75% in the other, a
+ *     tie to $0.1M), 2031 surplus 45% $15.4M / 55% $23.6M / 65% $28.3M / 75%
+ *     $27.1M / 85% $19.5M, and the 45% team last in 8 of 8 (book risk 1.000).
+ * In the three-team version (35% / Expected / 85%) the Expected team came
+ * first in 8 of 8 against 1 of 8 today. The rate curve on the five seeds
+ * (82670, 88719, scenarios 20, 16, 1; Medium) keeps its peak where it was
+ * (+5% events off on all five) and changes only the cheap side (seed 82670:
+ * the test seats' surplus ÷ opening 0.09 at −15% against 0.70 today).
+ *
+ * WHAT IT DOES NOT FIX: the dearest team still shrinks about 20–23% a year
+ * and its combined ratio pulls away (85%: 146% in 2031 against 110% for the
+ * 65% team), as before; none of the levers tested (winner's curse, a slower
+ * fade, a lower cap, stepped fixed admin) softened that without letting
+ * overpricing pay again.
+ */
+export const MARKET_NEW_INTAKE_QUALITY = 0.95;
+
+// ============================================================================
+// THE MARKET MODEL (pr/residual-market) — a host option on room setup:
+// Standard (default) or Residual market. Standard plays exactly as before.
+// Single player and Test player never carry a model; a room stored before the
+// option reads Standard. The model is stamped on the room at creation and on
+// every year's stored market step, so replays and rejoins read what was played.
+//
+// A RESIDUAL MARKET ROOM, at every market level (the market must be on):
+//   1. NO OUTSIDE SUPPLY: no 2% of the room a year, no refill of dropped members.
+//   2. THE BOOKS GROW FROM THEIR OWN MEMBERS: every team's book grows by the
+//      line's exposure trend each year, in play and in the room's pre-game
+//      history (which still ends on today's 2026 book).
+//   3. THE LOSS TREND PER UNIT IS LOWER, so the room's total losses grow at
+//      today's pace with the books growing.
+//   4. THE RESIDUAL MARKET (RM): a hidden pool per line holding non-renewed
+//      members, withdrawn members and members leaving through the second exit,
+//      all at RESIDUAL_MARKET.rmRisk. After rival leavers, a team's remaining
+//      New Members appetite is filled from it, at that risk. It has no results
+//      of its own and is not in market share.
+//   5. TWO-PART LEAVING: price leavers move pairwise to cheaper teams with
+//      appetite as before, and the unplaced ones STAY (no change). The second
+//      exit: a team priced more than `threshold` above the room's average rate
+//      loses min(cap, k × (gap above average − threshold)²) of its book a year
+//      to the RM, drawn at the leaver quality for that gap, so its book worsens.
+//
+// ⚠ WHY: in today's market a team priced far above the room keeps its book —
+// its leavers can only go to a cheaper team with room, and when those are full
+// they stay — so gross overpricing pays. Measured (residual-market test chat,
+// December 2026; scratch switches on aws 51addc7, nothing committed; New
+// version, five years, three lines, eight room codes):
+//   - THE SIX-TEAM RATE CURVE (Staff Retreat, Test Seed, scenarios 20, 16 and
+//     1; two seats at the offset, four at 0%; Expected funding, New Members 5%;
+//     events off; the seats' 2031 surplus ÷ opening). Today: the peak is +25%
+//     on every seed at Medium and High (+25% 2.30–2.66 against 0% 1.33–1.51,
+//     Medium). This model: +20% 1.27–1.38 and +25% 0.95–1.10 against 0%
+//     1.32–1.50 at Medium; +20% 1.02–1.20 and +25% 0.71–0.91 at High — below
+//     pricing at 0% on every seed at both levels. The best price stays +10%
+//     (Medium) and +5–10% (High); −15% to +10% read as today.
+//   - THE REALISTIC 15-TEAM ROOM (scenario 4, no events, development None /
+//     None / Low / Low / Mid; funding 45–85%): the room grows 3.3% a year
+//     (today 1.9%, the outside supply); total net incurred +10.5% a year
+//     (today +10.4%). The 85% team (10–16% above average) loses 7.3% / 9.2% of
+//     its book a year to the second exit (Medium / High), keeps 0.45 / 0.31 of
+//     it, mean rank 12.1 / 14.5 of 15 (today 0.66 / 0.54, 4.8 / 10.6); the 80%
+//     team (7–9% above) loses 0.1–0.3% a year, rank unchanged (2.1 / 4.2); the
+//     75% team none. First place unchanged (T13, 75% funding, all 8 codes).
+//     The RM stays small: 0.4% of the room in 2031, 0.4% a year dropped in,
+//     0.3–0.4% through the second exit, 0.6–0.7% drawn out.
+//   - THE PLAYTEST REPLAY (Test Seed, nine teams' decisions): the room grows
+//     2.5–2.8% a year (today 0%; its teams drop up to 6% a year); first place
+//     Medium T9 (85%) 8 of 8 as today, High T2 6 / T9 2 (today T9 8).
+// The second exit was tried at 5% / 10% / 15% / 7.5%: 15% never fires (a seat
+// at +25% sits only ~15% above the average it raises); 10% leaves +20% paying
+// (at k 30 and 60); 5% at k 20 also hits the 80% team (1.6–1.9% a year, rank
+// 2.1 → 4.2 / 4.4 → 7.8); 7.5% at k 30 leaves +20% above 0% at Medium on every
+// seed; at k 60 the 85% team is hit as hard as 5% at k 20 (11–12% a year, last
+// at High). 7.5% at k 40 is the one that spares the 80% team, penalises the
+// 85% team clearly but less severely, and keeps +20–25% below 0% on every
+// seed. Its margin at +20%, Medium, is narrow: 0.05–0.12.
+// The RM's risk, the loss trend and the RM as a source were set in the same
+// test (versions A–D): with no source the room grows only 1.6–2.9% a year;
+// with the RM's members leaving 20% a year it grows a little slower and
+// changes nothing else.
+// ============================================================================
+
+export type MarketModel = 'standard' | 'residual';
+export const MARKET_MODELS: readonly MarketModel[] = ['standard', 'residual'];
+/** New rooms default to Standard; a room stored before the option reads Standard. */
+export const MARKET_MODEL_DEFAULT: MarketModel = 'standard';
+
+export const RESIDUAL_MARKET = {
+  /**
+   * EXPOSURE TREND, per line: every team's book (and the RM) grows this much a
+   * year, from its existing members, at the start of each played year and in
+   * the pre-game history behind the 2026 book. No new-business penalty: the
+   * members are the team's own.
+   */
+  exposureTrend: { WC: 0.03, GL: 0.03, Property: 0.04 } as PerLine<number>,
+  /**
+   * THE PER-UNIT LOSS TREND in a Residual market room (in place of
+   * SEVERITY_TREND_PER_YEAR's 4% / 8% / 5%), at the draw, in pricing and in the
+   * shocks' cost alike, in play and in the pre-game.
+   *
+   * ⚠ CALIBRATED, NOT SUBTRACTED: cutting the full exposure trend (1% / 5% /
+   * 1%) left the 15-team room's net incurred growing 8.6% a year against
+   * today's 10.4%, because today's room already grows ~2% a year from the
+   * outside supply. Re-solved per line on that room (no events) so its net
+   * incurred grows at today's pace: WC +10.06 → 10.0, GL +12.41 → 12.3,
+   * Property +8.71 → 8.7% a year (eight codes, Medium). The playtest, whose
+   * room barely grows today, then grows its losses faster than today (+5.2–5.6%
+   * against +3.6–3.8%): its event years dominate and both cannot be matched.
+   * The opening surplus falls about $1M (15-team $55.7M against $56.9M).
+   */
+  lossTrend: { WC: 0.029, GL: 0.0685, Property: 0.029 } as PerLine<number>,
+  /** The RM's members' risk (book-risk effect), on the way in and when a team takes them. */
+  rmRisk: 1.10,
+  /** The second exit: above `threshold` over the room's average rate, min(cap, k × (gap − threshold)²) of the book a year. */
+  secondExit: { threshold: 0.075, k: 40, cap: 0.25 },
+} as const;
+
+// ============================================================================
 // THE REGISTRY — what the page is generated from.
 //
 // ⚠ IT IS A SECOND DESCRIPTION OF THE CONSTANTS ABOVE AND THAT IS THE ONE PLACE
@@ -3045,11 +3644,12 @@ export const PRICING_PARAMETER_SECTIONS: ReadonlyArray<ParameterSection> = [
         note: 'One setting for every session screen. Kept at today\'s 3 seconds; set to 5 to move them all.',
       }],
       ['Room market share', {
-        value: 'per line: own exposure / the room\'s exposure on the line · pool: own premium / the room\'s premium',
+        value: 'per line: own exposure / the room\'s exposure on the line · pool: the average of the line shares',
         unit: 'share of the room, hosted games only',
         what: 'In a hosted game a team\'s market share is its share of the room, not of the full market. Per line, '
-          + 'its exposure over the total exposure of every team in the room that writes the line; for the pool, its '
-          + 'premium over the room\'s, since the lines\' exposures are in different units. Before year 1 it comes '
+          + 'its exposure over the total exposure of every team in the room that writes the line; for the pool, the '
+          + 'simple average of its line shares over the lines in the room (the lines\' exposures are in different '
+          + 'units, so they are not summed; each line\'s share is a fraction). Before year 1 it comes '
           + 'from the opening books, so N teams each read 1/N.',
         basis: 'CHOSEN',
         note: 'Worked out once a year and stored with the room, in the submit that brings in the last result from '
@@ -3140,6 +3740,165 @@ export const PRICING_PARAMETER_SECTIONS: ReadonlyArray<ParameterSection> = [
         note: 'Fixed at No (the former "Accept non-renewed members" switch, whose default was No): measured, a team that '
           + 'took them filled its appetite at 1.4–1.6× risk.',
       }],
+      ['Market version', {
+        value: `${MARKET_VERSION_DEFAULT === 'new' ? 'New' : 'Current'} for every room created; no host choice`,
+        unit: 'every room created (pr/market-new-only)',
+        what: 'Every room created plays the New version (the New version rows below) with the Off / Low / Medium / High '
+          + 'setting, default Medium. A room created earlier on Current — or before versions existed — keeps playing the '
+          + 'Current market above, unchanged, and its Game Setup says so. Single player and Test player have no market.',
+        basis: 'CHOSEN',
+        note: 'Measured by the lever-test chat (hosted rooms of six teams, two test seats at a rate offset −20% to +30% '
+          + 'against four at 0%, five years, seeds 82670 / 88719, scenarios 20, 16 and 1, events off and on): in today\'s '
+          + 'market overpricing pays at every setting — the 15% leaver cap saturates and the 50% fade erases the selection. '
+          + 'Offered as Current / New (default Current) for review from pr/market-new-version; New became the only '
+          + 'version for new rooms in pr/market-new-only.',
+      }],
+      ['New version: willing leavers (k)', {
+        value: `Low ${perLine(MARKET_NEW.low.k, 3)} · Medium ${perLine(MARKET_NEW.medium.k, 3)} · High ${perLine(MARKET_NEW.high.k, 3)}`,
+        unit: 'k in k × (pair gap − 1%)², per pair',
+        what: 'As the current market\'s pull, stronger: the current market\'s Medium k × 2 (Low), × 2.75 (Medium), × 3.5 '
+          + '(High). Rooms created before the levels were rescaled keep × 2 / × 3.5 / × 6 (see "New version: levels").',
+        basis: 'CHOSEN',
+        note: 'Measured (lever-test chat): with half the admin fixed, Medium needed k × 3.5 before raising rates stopped '
+          + 'paying (seed 82670, events off: the test seats\' year-5 surplus ÷ opening 0.70 at −15%, 1.73 at 0%, 2.15 at '
+          + '+5%, 2.04 at +10%, 1.54 at +15%); × 6 met every target on every seed at High (1.72 / 2.04 / 1.22 / 0.84 at '
+          + '−15 / 0 / +15 / +25%); × 2 leaves Low gentle (peak at +10%). Since the rescale, × 3.5 is High and Medium is '
+          + 'halfway between Low and High (see "New version: levels").',
+      }],
+      ['New version: leaver quality', {
+        value: `average leaver at a ${MARKET_FULL_SKEW_GAP * 100}%+ gap: Low ${MARKET_NEW.low.fullSkewMean.toFixed(2)} · `
+          + `Medium ${MARKET_NEW.medium.fullSkewMean.toFixed(2)} · High ${MARKET_NEW.high.fullSkewMean.toFixed(2)}; buckets widened `
+          + `to the power ${MARKET_NEW.low.bucketPower} / ${MARKET_NEW.medium.bucketPower} / ${MARKET_NEW.high.bucketPower}`,
+        unit: 'risk against the leaving team\'s book (1.00 = average)',
+        what: 'The five buckets are widened in log space, each (raw ÷ 1.02) to the power m, renormalised so the even mix '
+          + 'averages 1.00; the average leaver at a 10%+ gap is 1 − m × 0.20. The widened buckets also carry the outside '
+          + 'supply\'s draw.',
+        basis: 'CHOSEN',
+        note: 'Measured (lever-test chat): the 50%-fixed version first needed m = 2.25 at Medium; softened to 1.75 '
+          + '(average leaver 0.65) the targets still held within +15% on all seeds. Since the rescale that is High; '
+          + 'Medium takes 0.70 (m = 1.5), halfway to Low\'s 0.75.',
+      }],
+      ['New version: leaver cap', {
+        value: `Low ${MARKET_NEW.low.leaverCap * 100}% · Medium ${MARKET_NEW.medium.leaverCap * 100}% · High ${MARKET_NEW.high.leaverCap * 100}%`,
+        unit: 'of the book a year',
+        what: 'A team\'s willing leavers are capped at this share of its book a year.',
+        basis: 'CHOSEN',
+        note: 'Today\'s 15% saturates. Medium was kept at 25% rather than 30%, accepting the far-end miss on scenarios 16 '
+          + 'and 1 with events on (year-5 surplus ÷ opening at +25%: 1.01 against 0.88; 0.96 against 0.77). In a '
+          + 'sixteen-team room the New version moved 10.6% (Medium) / 13.9% (High) of the members over five years, '
+          + 'against 4.4% today. Since the rescale 25% is High\'s cap; Medium takes 22.5%, halfway to Low\'s 20%.',
+      }],
+      ['New version: book risk fade', {
+        value: `Low ${MARKET_NEW.low.bookRiskFade * 100}% · Medium ${MARKET_NEW.medium.bookRiskFade * 100}% · High ${MARKET_NEW.high.bookRiskFade * 100}% towards 1.00 a year`,
+        unit: 'before the year\'s moves',
+        what: 'A book that lost its best risks keeps the cost longer than in the current market.',
+        basis: 'CHOSEN',
+        note: 'Today\'s 50% clears a lost-quality book in 2–3 years and so erased the selection\'s cost (lever-test chat). '
+          + 'Since the rescale High takes 25% (the former Medium) and Medium 30%, halfway to Low\'s 35%.',
+      }],
+      ['New version: levels', {
+        value: `rooms created from the rescale on: Low as before · Medium new (k × 2.75, leaver `
+          + `${MARKET_NEW.medium.fullSkewMean.toFixed(2)}, cap ${MARKET_NEW.medium.leaverCap * 100}%, fade ${MARKET_NEW.medium.bookRiskFade * 100}%) · `
+          + `High = the former Medium. Rooms created before keep Low / Medium / High as they were (High k × 6, leaver `
+          + `${MARKET_NEW_SCALE_1.high.fullSkewMean.toFixed(2)}, cap ${MARKET_NEW_SCALE_1.high.leaverCap * 100}%, fade ${MARKET_NEW_SCALE_1.high.bookRiskFade * 100}%)`,
+        unit: 'New-version rooms; stamped on the room at creation (RoomView.marketScale)',
+        what: 'The host still picks Off / Low / Medium / High. Each level\'s best price steps up from High to Low; the '
+          + 'former High is dropped for new rooms. A room keeps the table it was created with, so a game in progress '
+          + 'plays on unchanged.',
+        basis: 'CHOSEN',
+        note: 'Measured (spiral-test chat; fixed admin 25%; six-team rate curve, events off, on Staff Retreat, Test Seed, '
+          + 'scenarios 20, 16 and 1): the best price is Low +15% (+10% on scenario 1), Medium +10% on all five, High +5% '
+          + '(scenario 16 ties +5% and +10%); −15% is the same at every level. Realistic five-team room (45–85%, WC only, '
+          + 'scenario 4, no events, eight room codes): first place High 65% 3 / 75% 5, Medium 75% 8, Low 85% 7 / 75% 1; '
+          + 'the 85% team kept 39% / 48% / 62% of its book. Realistic 15-team room: High 70–80%, Medium 80% 5 / 85% 3, '
+          + 'Low 85% 8.',
+      }],
+      ['New version: intake quality', {
+        value: `${MARKET_NEW_INTAKE_QUALITY.toFixed(2)} (book-risk effect; 1.00 is average)`,
+        unit: 'risk of the members a team takes in, New-version rooms only',
+        what: 'Price leavers and outside members arrive slightly better than average, not at the leavers\' much '
+          + 'better quality; the team that loses them still loses its better members. Current rooms keep inherited quality.',
+        basis: 'CHOSEN',
+        note: 'Measured (lever-test chat): in a five-team room at 45 / 55 / 65 / 75 / 85% funding (WC only, scenario 4, '
+          + 'no events, eight room codes) inherited quality put the 45% team first in 8 of 8 with the best book in the '
+          + 'room; at average quality the 65% team is first in 7 of 8 and the 45% team last in 8 of 8. The rate curve\'s '
+          + 'peak on the five seeds is unchanged (+5%, events off); only the cheap side falls. The dearest team still '
+          + 'shrinks and its combined ratio pulls away — this does not address it. Set to 0.95 (from 1.00) so growing '
+          + 'teams keep a modest benefit: 2031 surplus in the five-team room 17.0 / 24.9 / 29.0 / 27.5 / 19.5 against '
+          + '15.4 / 23.6 / 28.3 / 27.1 / 19.5 at 1.00; the middle team first in 16 of 16 room codes across both rooms '
+          + 'tested; the cheapest at least $11.2M behind it in every code (0.90 tested too: 65%\'s lead over the next '
+          + 'team down to $2.6M).',
+      }],
+      ['New version: fixed admin', {
+        value: `${MARKET_NEW_FIXED_ADMIN.share * 100}% of each team's year-1 admin dollars per line, growing `
+          + `${MARKET_NEW_FIXED_ADMIN.trend * 100}% a year`,
+        unit: 'of the admin booked, New-version rooms with the market on only',
+        what: 'The admin booked is the fixed part plus the rest of this year\'s admin as a share of premium, then '
+          + 'the year\'s overrun as today. The member charge is unchanged. Current rooms, rooms with the market Off, '
+          + 'Single player and Test player book admin as today.',
+        basis: 'CHOSEN',
+        note: 'Measured (lever-test chat): with all admin a share of premium a shrinking book sheds its overheads, so '
+          + 'overpricing costs nothing. Applied to every game it rewards growth in single player (+0.45 of surplus for '
+          + 'New Members 10% against 0%), so it is held to market rooms; charging the fixed part in the rate was '
+          + 'rejected (it reopens the loophole). 3% a year is the expense trend. Set to 25% (from 50%) to ease a '
+          + 'shrinking team\'s admin (five-team room, the 85% team: admin 30.0% → 25.1%, combined 146.6% → 141.8%), '
+          + 'accepting that moderate overpricing (about 75–80% funding) can come out ahead and that +15% beats 0% by '
+          + 'up to 0.08 on two seeds (scenarios 20 and 16, Medium, events off; spiral-test chat).',
+      }],
+      ['Market model', {
+        value: `${MARKET_MODEL_DEFAULT === 'standard' ? 'Standard' : 'Residual market'} by default; the host may choose Residual market`,
+        unit: 'host option on room setup, with the market on; stamped on the room and on every year\'s market step',
+        what: 'Standard plays exactly as before. A Residual market room turns the outside supply off, grows every book by '
+          + 'an exposure trend, lowers the per-unit loss trend, keeps a hidden residual market (RM) of dropped, withdrawn '
+          + 'and second-exit members, and adds a second exit for a team priced well above the room\'s average. Single '
+          + 'player and Test player never carry it; a room stored before the option reads Standard.',
+        basis: 'CHOSEN',
+        note: 'Measured (residual-market test chat; six-team rate curve on Staff Retreat, Test Seed, scenarios 20, 16 and 1, '
+          + 'events off): today +25% is the best price on every seed; in a Residual market room +20% and +25% end below '
+          + 'pricing at 0% on every seed at Medium and High, and the best price stays +10% (Medium) / +5–10% (High). '
+          + 'Realistic 15-team room: the room grows 3.3% a year (today 1.9%) with its losses at today\'s pace.',
+      }],
+      ['Residual market: exposure trend', {
+        value: perLine(RESIDUAL_MARKET.exposureTrend, 2), unit: 'per year, every team\'s book and the RM',
+        what: 'Each book grows from its own members at the start of every played year, and the pre-game history is '
+          + 'deflated by it behind the 2026 book (no new-business penalty on the growth). Residual market rooms only.',
+        basis: 'CHOSEN',
+        note: 'Replaces the outside supply (off in these rooms) as the room\'s growth: 15-team room 3.3% a year, playtest '
+          + '2.5–2.8% (its teams drop up to 6% a year).',
+      }],
+      ['Residual market: loss trend', {
+        value: perLine(RESIDUAL_MARKET.lossTrend, 4), unit: 'per year, per unit of exposure',
+        what: 'In place of the severity trend in Residual market rooms: at the draw, in pricing and in the shocks\' cost, '
+          + 'in play and in the pre-game.',
+        basis: 'CHOSEN',
+        note: 'Calibrated, not subtracted: solved per line so the realistic 15-team room\'s net incurred grows at today\'s pace (WC 10.0 / GL 12.3 / '
+          + 'Property 8.7% a year against 10.06 / 12.41 / 8.71). Cutting the full exposure trend (1% / 5% / 1%) left it '
+          + '1.8–1.9 points a year slow. The playtest then grows its losses faster than today (+5.2–5.6% against +3.6–3.8%); '
+          + 'the opening surplus falls about $1M.',
+      }],
+      ['Residual market: the RM', {
+        value: `risk ${RESIDUAL_MARKET.rmRisk.toFixed(2)}; no results, not in market share`,
+        unit: 'per line',
+        what: 'Holds non-renewed members, withdrawn members and second-exit leavers. After rival leavers, each team\'s '
+          + 'remaining New Members appetite is filled from it (shared as the outside supply was, cheaper teams first), '
+          + 'at its risk.',
+        basis: 'CHOSEN',
+        note: 'Without the RM as a source the room grows only 1.6–2.9% a year (dropped members are lost). Drawing from it is '
+          + 'a real trade-off where it is large (playtest: one team +$2.4M, another −$3.0M); in the 15-team room it stays '
+          + 'about 0.4% of the room.',
+      }],
+      ['Residual market: second exit', {
+        value: `above ${RESIDUAL_MARKET.secondExit.threshold * 100}% over the room's average rate: `
+          + `min(${RESIDUAL_MARKET.secondExit.cap * 100}%, ${RESIDUAL_MARKET.secondExit.k} × (gap − ${RESIDUAL_MARKET.secondExit.threshold * 100}%)²) of the book a year`,
+        unit: 'to the RM, at the leaver quality for the gap',
+        what: 'Pairwise leaving to cheaper teams with appetite is unchanged and its unplaced leavers stay. A team priced '
+          + 'well above the room\'s average also loses this share to the RM, so gross overpricing no longer keeps its book.',
+        basis: 'CHOSEN',
+        note: 'Thresholds 5% / 7.5% / 10% / 15% at two or three strengths each: 7.5% at k 40 alone spares the 80% team '
+          + '(0.1–0.3% a year), penalises the 85% team clearly but less than 5% at k 20 (7.3% / 9.2% a year, book kept '
+          + '0.45 / 0.31, against 9.9% / 11.4% and 0.37 / 0.26), and keeps +20–25% below 0% on every seed (margin at '
+          + '+20% Medium 0.05–0.12). 15% never fires; 10% leaves +20% paying; 7.5% at k 30 leaves +20% above 0% at Medium.',
+      }],
     ],
   },
   {
@@ -3166,7 +3925,11 @@ export const PRICING_PARAMETER_SECTIONS: ReadonlyArray<ParameterSection> = [
         note: `Draws from the game seed ('adverse_dev' stream), shared by every world. Hosts choose a level per line; Test `
           + `player takes the host's setup; single player has none (Single player adverse development, below). `
           + `A hosted or Test player game with no level chosen, and a harness with none, reads `
-          + `${ADVERSE_DEVELOPMENT_DEFAULT_LEVEL} on every line — Low since Mid failed WC in most scenarios within five years.`,
+          + `${ADVERSE_DEVELOPMENT_DEFAULT_LEVEL} on every line — Low since Mid (then 5–15%) failed WC in most scenarios within five years. `
+          + 'Narrowed from Low 1–5% · Mid 5–15% · High 15–20% (pr/development-ranges): the old Mid and High swamped even 90% funding. '
+          + 'In a 16-team room, five years, no events, every line at one level (scenarios 1, 6, 16), the 90% team\'s mean combined ratio '
+          + 'was 99–100% at Mid and 109–110% at High, losing 17–47% of its surplus at High, and the 65% team went below zero at High in '
+          + 'two of three; with the new ranges 94–95% and 101–102%, and no team of any type below zero. Still unpriced: no level load.',
       }],
       ['Single player adverse development', {
         value: SOLO_ADVERSE_DEVELOPMENT.enabled ? 'on' : 'off', unit: 'switch',
@@ -3190,11 +3953,17 @@ export const PRICING_PARAMETER_SECTIONS: ReadonlyArray<ParameterSection> = [
       + 'guarded at run time. The design targets the seeds were chosen against, evenly spaced per line from thinnest '
       + 'to richest: '
       + (['WC', 'GL', 'Property'] as const).map(l => `${l} ${SCENARIO_RATIO_RANGE[l].thinnest} to ${SCENARIO_RATIO_RANGE[l].richest}`).join(', ')
-      + '. All twenty open within 5% of their targets on every line (worst 4.9%). Picked from seeds 1 to 120,000 '
-      + '(pr/pregame-65): of each slot\'s seeds within 5% on all three lines and drawing at least two shocks in ten '
-      + 'years, the steadiest over ten years, single player and a hosted room at development Low — the smallest '
-      + 'spread of yearly combined ratios, loss runs and surplus drops, no line below zero.',
-    entries: Array.from({ length: SCENARIO_COUNT }, (_, i) => i + 1).map(n => [`Scenario ${n}`, {
+      + '. Picked from seeds 1 to 120,000 (pr/pregame-65): of each slot\'s seeds within 5% on all three lines and '
+      + 'drawing at least two shocks in ten years, the steadiest over ten years, single player and a hosted room at '
+      + 'development Low — the smallest spread of yearly combined ratios, loss runs and surplus drops, no line below '
+      + 'zero. The prior board\'s 20/75/5 mix moved the openings afterwards; the seeds were kept, and 13 of 20 opened '
+      + 'within 5% on every line (worst 7.3%, scenario 6\'s WC). The round paid-in capital (pr/round-paid-in-capital) '
+      + 'then lifted every WC opening about $2.4M, the seeds again kept: 0 of 20 within 5%, worst 19.8% (scenario 10\'s '
+      + 'WC); see Starting capital. Scenario 20 was re-picked on today\'s pre-game the '
+      + 'same way (pr/named-scenarios): seed 76975, the steadiest of 203 eligible, opening within 4.7% on every line; '
+      + 'its old seed is the named scenario Test Seed. Two NAMED scenarios are offered beside the twenty, by name: '
+      + 'they have no design target and are never the random pick.',
+    entries: [...Array.from({ length: SCENARIO_COUNT }, (_, i) => i + 1).map(n => [`Scenario ${n}`, {
       value: `seed ${SCENARIO_SEEDS[n]}`,
       unit: 'fixed seed',
       what: `${SCENARIOS_THIN_TO_RICH.indexOf(n) + 1} of ${SCENARIO_COUNT}, thinnest first. Design target premium to surplus `
@@ -3202,6 +3971,15 @@ export const PRICING_PARAMETER_SECTIONS: ReadonlyArray<ParameterSection> = [
         + '; the opening is the seed\'s (see SCENARIO_SEEDS for the measured openings).',
       basis: 'CHOSEN',
     }] as const),
+    ...Object.values(NAMED_SCENARIOS).map(n => [n.name, {
+      value: `seed ${n.seed}`,
+      unit: 'fixed seed, a named scenario',
+      what: n.seed === 53781
+        ? 'Scenario 20\'s seed until pr/named-scenarios, kept under this name when slot 20 took a new seed. Offered by '
+          + 'name; no design target.'
+        : 'Added by name as given (not searched or re-checked). Offered by name; no design target.',
+      basis: 'CHOSEN',
+    }] as const)],
   },
   {
     title: 'The opening',
@@ -3353,7 +4131,12 @@ export const PRICING_PARAMETER_SECTIONS: ReadonlyArray<ParameterSection> = [
         what: 'Each line begins the pre-game with this paid-in capital and no earned surplus. The Annual Statement\'s '
           + 'paid-in capital is this; earned surplus is everything the pre-game adds.',
         basis: 'CHOSEN',
-        note: 'WC $0, GL $8.06M, Property $8.53M (pr/pregame-65), down from $3.0M / $12.0M / $12.5M: the prior '
+        note: 'WC $2.0M, GL $8.0M, Property $8.5M (pr/round-paid-in-capital), from $0 / $8.06M / $8.53M: round figures, '
+          + 'by decision — the solved amounts were exact to the ten thousand, and WC\'s $0 read as a pool that paid nothing in. '
+          + 'The seeds were kept. Year 1\'s premium does not move; the opening surplus does, with the pre-game\'s investment '
+          + 'income on the difference (WC about +$2.4M, GL -$0.07M, Property -$0.04M), so WC\'s premium to surplus falls 10-18%. '
+          + '0 of the twenty now open within 5% of target on every line (13 before), worst 19.8% (scenario 10\'s WC). '
+          + 'Before: WC $0, GL $8.06M, Property $8.53M (pr/pregame-65), down from $3.0M / $12.0M / $12.5M: the prior '
           + 'board\'s 65% funding left the openings too rich for today\'s targets, so the targets were kept and the capital '
           + 'lowered. GL and Property solved so today\'s twenty seeds land on target on average; WC would need about '
           + '-$2.94M, so it is floored at $0 and the seeds were re-picked at this capital. The same for every scenario; '
@@ -3410,14 +4193,29 @@ export const PRICING_PARAMETER_SECTIONS: ReadonlyArray<ParameterSection> = [
           + 'per-claim cover never pays (the pre-game draws no T-shock events, the only source of large claims), so they '
           + 'mainly cost their premium; carried into play, they keep 2027 from dropping their cost out of the rate.',
       }],
+      ['Prior board\'s asset mix', {
+        value: `${PRIOR_BOARD.assetAllocation.cashPct}% cash / ${PRIOR_BOARD.assetAllocation.bondsPct}% bonds / ${PRIOR_BOARD.assetAllocation.equitiesPct}% equities`,
+        unit: 'every pre-game year, 2021–2026',
+        what: 'The pool\'s invested assets in every pre-game year, recorded as the year\'s decision so the Annual '
+          + 'Statement\'s Decisions section shows it, and carried into play as the default allocation (Play defaults). '
+          + 'Earned on the average of the pre-game market draws.',
+        basis: 'CHOSEN',
+        note: 'Was 11% cash / 89% bonds in the history (the old 10/80/10 default without its equities) and 10/80/10 in '
+          + 'play. Measured (the Growth chat, aws a509c23b, twenty scenarios, ten years at the play defaults): investment '
+          + 'income about 5% lower than at 10/80/10, ten-year surplus growth +243% against +253%, the year-to-year swing '
+          + 'unchanged, a Large Investment Loss about a fifth cheaper. The openings move by up to about 3% of premium to '
+          + 'surplus; the seeds were kept and the opening bars restated.',
+      }],
       ['Play defaults', {
-        value: `${(100 * PLAY_DEFAULTS.fundingLevel).toFixed(0)}% · ${PLAY_DEFAULTS.reinsuranceOption} · aggregate ${PLAY_DEFAULTS.aggregateCover}`,
+        value: `${(100 * PLAY_DEFAULTS.fundingLevel).toFixed(0)}% · ${PLAY_DEFAULTS.reinsuranceOption} · aggregate ${PLAY_DEFAULTS.aggregateCover} · `
+          + `${PLAY_DEFAULTS.assetAllocation.cashPct}/${PLAY_DEFAULTS.assetAllocation.bondsPct}/${PLAY_DEFAULTS.assetAllocation.equitiesPct}`,
         unit: 'what a team holds until it chooses, every year',
-        what: 'Funding at 65% on each line\'s table, and the prior board\'s covers carried. New Members and Non-Renewal stay '
-          + 'at 0. A cover not offered (COVERS_IN_EVERY_GAME off with the shocks off) defaults to None.',
+        what: 'Funding at 65% on each line\'s table, the prior board\'s covers and its asset mix (20% cash, 75% bonds, '
+          + '5% equities) carried, in every mode. New Members and Non-Renewal stay at 0. A cover not offered '
+          + '(COVERS_IN_EVERY_GAME off with the shocks off) defaults to None.',
         basis: 'CHOSEN',
         note: 'Were Expected and no cover. With the history at 65% with the covers, year 1 at the same settings means 2027 '
-          + 'has no rate drop.',
+          + 'has no rate drop. The allocation was 10/80/10 until it took the board\'s 20/75/5.',
       }],
       ['Pre-game investment return', {
         value: PRE_GAME_INVESTMENT_RETURN, unit: 'a year, on invested assets',
@@ -3510,12 +4308,14 @@ export const PRICING_PARAMETER_SECTIONS: ReadonlyArray<ParameterSection> = [
       ['Pre-game market draws', {
         value: PRE_GAME_MARKET_DRAWS, unit: 'draws averaged, each pre-game year',
         what: 'Each simulated pre-game year\'s market is the average of this many markets drawn as a played year\'s, '
-          + 'each on its own stream from the game\'s seed, on a cash-and-bond portfolio: the default allocation '
-          + 'without equities, scaled to 100% (about 11% cash, 89% bonds). The played years keep the default '
-          + 'allocation and draw one market each.',
+          + 'each on its own stream from the game\'s seed, taken class by class, on the prior board\'s portfolio '
+          + '(20% cash, 75% bonds, 5% equities). The 5% equity holding earns the mean of the ten equity draws — an SD of '
+          + 'about 5.8% a year rather than 18.25%. The played years draw one market each.',
         basis: 'CHOSEN',
         note: 'One equity-bearing market a year drove most of the opening\'s scatter once the margin was set on the '
-          + 'designed history; the loss history, not the stock market, is meant to give each scenario its character.',
+          + 'designed history; the loss history, not the stock market, is meant to give each scenario its character. '
+          + 'The history held cash and bonds only (about 11% / 89%) until the board\'s mix became 20/75/5; the draws '
+          + 'themselves did not change, only the weights.',
       }],
       ['Flat pre-game', {
         value: FLAT_PRE_GAME.enabled ? 'on' : 'off', unit: 'switch',
@@ -3687,6 +4487,15 @@ export const PRICING_PARAMETER_SECTIONS: ReadonlyArray<ParameterSection> = [
           + 'pool\'s layer, so a player moves up a layer or keeps that risk. The tower is cut at $1M, $2M, $10M, $20M, '
           + '$30M and $40M on every line, so each option is whole layers. Replaces the aggregate stop, which stays '
           + 'dormant behind its switch.',
+      }],
+      ['Cover price factor', {
+        value: `x ${COVER_PRICE_FACTOR.factor} in every year (the prior board's history and the played years)`, unit: 'on every cover price',
+        what: 'Every cover\'s price — the per-occurrence layers and the aggregate covers — is the table\'s price x this '
+          + 'factor in every year, the prior board\'s pre-game history included, in every scenario and mode. Recoveries, '
+          + 'attachments and limits are unchanged; the openings carry the doubled price the board paid for its cover.',
+        basis: 'CHOSEN',
+        note: 'With GL and Property large claims, cover was too clear a choice at the table\'s price; doubling it makes '
+          + 'cover cost more in quiet years, so going without is a real decision.',
       }],
       ['Reinsurance prices', {
         value: `frequencies Low ${T_COVER_FREQUENCY.Low * 100}% · Mid ${T_COVER_FREQUENCY.Mid * 100}% · High `
@@ -4148,13 +4957,35 @@ export const PRICING_PARAMETER_SECTIONS: ReadonlyArray<ParameterSection> = [
           + 'a probability, decides what fires in a game. Durations and regional flags adopted throughout.',
       }],
       ['Shock map', {
-        value: `${R_MODEL.shockMap.length} event-line pairs`, unit: 'A / T / R level', basis: 'CHOSEN',
-        status: 'ADOPTED',
+        value: `${GAME_SHOCK_MAP.length} event-line pairs`, unit: 'A / T / R level', basis: 'CHOSEN',
+        status: 'ADAPTED',
         what: 'Earthquake: GL Mid/–/– · WC High/–/– · Property High/High/–. Winterstorm: Property '
-          + 'High/Low/–. Wildfire: Property Low/High/–. Legislation: GL Mid/–/High. WC Reform (Workers Comp Legislation): WC '
-          + 'High/–/Mid. Recession: GL Low/–/– · WC Low/–/–. Nuclear Verdict: GL –/High/Mid. '
+          + 'High/Low/–. Wildfire: Property Low/High/–. Legislation: GL –/High/–. WC Reform (Workers Comp Legislation): WC '
+          + 'High/–/–. Recession: GL Low/–/– · WC Low/–/–. Nuclear Verdict: GL –/High/Mid. '
           + 'Social Inflation: GL High/Low/Mid. Pandemic: GL –/Mid/– · WC High/High/–.',
-        note: 'Which line each event touches, and at what level on each of the three channels.',
+        note: 'Which line each event touches, and at what level on each of the three channels. CHANGED from the '
+          + 'R model\'s (Legislation GL Mid/–/High, WC Reform WC High/–/Mid): Legislation Change brings one High GL '
+          + 'large claim ($7–40M) in its year instead of its surge; WC Reform keeps its surge; neither keeps its '
+          + 'three-year fading reserve strengthening (R) — the Event development step replaces it. WHY: a law change '
+          + 'is felt as one landmark claim or a dearer year, then as older claims that keep costing more for the rest '
+          + 'of the game, not as strengthening that fades. Measured (scenario 6, 65% team, no covers): Legislation '
+          + 'Change in year 2 cost $33.8M of year-5 surplus before, $42.9M after; WC Reform in year 2 $28.0M before, '
+          + '$22.4M after.',
+      }],
+      ['Event development step', {
+        value: `+${EVENT_DEVELOPMENT_STEP.step * 100} points a year, capped at +${EVENT_DEVELOPMENT_STEP.cap * 100} on a line`,
+        unit: 'on the line\'s adverse development range, both ends', basis: 'CHOSEN', status: 'ADOPTED',
+        what: 'From the year Legislation Change (GL) or WC Reform (Workers Comp Legislation, WC) fires to the end '
+          + 'of the game, that line\'s open prior years take 2 points more of their outstanding each year, on top '
+          + 'of the development level set for the year (simple, advanced or Edit game). Steps from more than one '
+          + 'event on a line add, capped at 3 points in total. Unpriced: rates are struck from the shock-free '
+          + 'shadow once an event is in force.',
+        note: 'Replaces the two events\' three-year fading reserve strengthening. WHY 2: at 2 an event costs about '
+          + 'what it did with the fading R (Legislation Change in year 2, 65% team with covers: $33.4M against '
+          + '$31.7M), and the step\'s share keeps growing the longer the game runs; it costs $3.5–4.1M of year-5 '
+          + 'surplus per point fired in year 2, $1.7–2.3M in year 4. WHY A 3-POINT CAP: a second event on a line '
+          + 'adds one more point at most, so its continuing cost stays bounded ($65.7M capped against $69.0M '
+          + 'uncapped for two stepping events on GL).',
       }],
 
       // ---- superseded structure ----

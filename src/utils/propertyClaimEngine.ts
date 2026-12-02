@@ -42,6 +42,7 @@ import { EXPERIENCE_SPLIT_POINT } from './memberLossHistory';
 import { CAT_REGIONS, catLossIfHit, expectedPropertyCatLoss, memberExpectedCatLoss } from './propertyCatastrophe';
 import { claimsSystemAdjusted, propertyMitigation } from './riskControlPrograms';
 import { SEVERITY_TREND_PER_YEAR } from '../data/pricingParameters';
+import { severityTrendPerYear } from './marketModel';
 
 const M = PROPERTY_LOSS_MODEL;
 const LINE: CoverageLine = 'Property';
@@ -172,7 +173,8 @@ function cappedComponentMoment(mu: number, sigma: number, k: number, cap: number
 export const PROPERTY_DRAW_SEVERITY_TREND_PER_YEAR = SEVERITY_TREND_PER_YEAR.Property;
 
 export function propertySeverityTrend(yearNumber: number): number {
-  return Math.pow(1 + PROPERTY_DRAW_SEVERITY_TREND_PER_YEAR, Math.max(1, yearNumber) - 1);
+  // The model's per-unit trend (utils/marketModel): PROPERTY_DRAW_SEVERITY_TREND_PER_YEAR in Standard.
+  return Math.pow(1 + severityTrendPerYear('Property'), Math.max(1, yearNumber) - 1);
 }
 
 // THE CEILING, FLAT IN EVERY YEAR'S DOLLARS — the Property member of the same

@@ -37,6 +37,7 @@ import type { Claim, CoverageLine, Member, MemberLossResult, Occurrence } from '
 import { deriveSubRng } from './random';
 import { GL_HEAVY_COMPONENT_INDEX, GL_LOSS_MODEL, GL_SEVERITY_CAP, GL_SEVERITY_COMPONENTS, RISK_QUALITY_CENTRE, RISK_QUALITY_SLOPE, type GlSeverityComponent } from '../data/defaultAssumptions';
 import { limitedExpectedValue, memoizeByYear } from './claimMath';
+import { severityTrendPerYear } from './marketModel';
 import { EXPERIENCE_SPLIT_POINT } from './memberLossHistory';
 import { claimsSystemAdjusted } from './riskControlPrograms';
 import { SEVERITY_TREND_PER_YEAR } from '../data/pricingParameters';
@@ -98,7 +99,8 @@ export const GL_SEVERITY_TREND_PER_YEAR = SEVERITY_TREND_PER_YEAR.GL;
 // Floors at year 1 exactly like wcSeverityTrend, for the same reason (see
 // wageFactor's header).
 export const glSeverityTrend = memoizeByYear(
-  (yearNumber: number) => Math.pow(1 + GL_SEVERITY_TREND_PER_YEAR, Math.max(1, yearNumber) - 1),
+  // The model's per-unit trend (utils/marketModel): GL_SEVERITY_TREND_PER_YEAR in Standard; the memo keeps one cache per model.
+  (yearNumber: number) => Math.pow(1 + severityTrendPerYear('GL'), Math.max(1, yearNumber) - 1),
   yearNumber => Math.max(1, yearNumber),
 );
 

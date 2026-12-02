@@ -48,6 +48,7 @@ import type {
   ListEventsResponse, LobbyEvent,
   SetEventHiddenRequest, SetEventHiddenResponse,
   EditGameRequest, EditGameResponse, GameEdit,
+  RenameTeamRequest, RenameTeamResponse,
   CreateRoomRequest, CreateRoomResponse,
   JoinRequest, JoinResponse,
   JsonValue,
@@ -67,13 +68,17 @@ import type {
 import {
   SessionError, isDevelopmentLevel, SESSION_TOKEN_PATTERN, isRoomSeed, newSessionToken,
   normalizeRecoveryCode, eventStatusOf, mayCreateTeam, teamNumbers,
+  teamNameProblem, teamNameTaken, sameTeamName, teamDisplayName,
 } from './contract';
 import { Faults } from './faults';
-import { mayStoreShares, roomSharesFor, shownShares, type RoomSharesByYear } from './marketShares';
+import { mayStoreShares, roomSharesFor, sharesByYearShown, shownShares, type RoomSharesByYear } from './marketShares';
 import { buildStandings } from './standings';
 import type { CoverageLine } from '../types/simulation';
 import { applyGameEdit, GameEditError, startingEdits, startingLevelsByYear } from '../utils/gameEdits';
-import { marketLevelOf, marketYearForAdvance, requestedMarketLevel, teamMarketByYear, validMarketLockInput } from './market';
+import {
+  MARKET_NEW_SCALE_CURRENT, marketLevelOf, marketScaleOf, marketVersionOf, marketYearForAdvance, requestedMarketLevel, requestedMarketModel, requestedMarketVersion, storedMarketModelOf, teamMarketByYear,
+  validMarketLockInput,
+} from './market';
 
 // ⚠ EXPORTED BECAUSE THE STORE NOW HOLDS MORE THAN ROOMS. The stub server's
 // /health used to report `store.length` as the room count, which was true while
@@ -296,6 +301,8 @@ function resolveHandoff(code: string, handoffToken: string): string | null {
 // this shape directly.
 interface TeamRecord {
   name: string;
+  /** The host's rename (renameTeam) — what every screen shows. Absent until renamed. */
+  displayName?: string;
   // ⚠ COPIED FROM THE ROOM AT JOIN, never from a request and never written
   // again. The host owns the line set now; a team has no say and sends none.
   lines: CoverageLine[];
@@ -358,6 +365,12 @@ interface TeamRecord {
    * Absent on a team that never locked with the market on.
    */
   marketInputByYear?: Record<string, MarketLockInput>;
+  /**
+   * THE DECISION RESET: each round's START input (contract SubmitRequest.market
+   * with a result), by the round's year — what the market step counts the team
+   * at if it does not lock that round. Absent before the team has posted one.
+   */
+  roundStartMarketByYear?: Record<string, MarketLockInput>;
 }
 
 interface ViewerRecord {
@@ -372,6 +385,8 @@ interface RoomRecord {
   eventName: string;
   /** The pool's name. ⚠ Optional on the record: one written before it existed reads the event name. */
   poolName?: string;
+  /** Each team names its own pool (RoomView.teamPoolNames). ⚠ Absent on a room written before it existed. */
+  teamPoolNames?: boolean;
   yearCount: number;
   startingYear: number;
   expectedTeams: number;
@@ -397,6 +412,14 @@ interface RoomRecord {
   marketSharesByYear?: RoomSharesByYear;
   /** Market competition's level. ⚠ Absent on a room written before it existed: reads 'off'. */
   market?: MarketLevel;
+  /** Market version: only 'new' is stored; absent (Current, or a room from before the option) reads 'current'. */
+  marketVersion?: 'new';
+  /** The New version's level table: only 2 is stored; absent (a room created before the rescale) reads 1. */
+  marketScale?: 2;
+  /** Market model (pr/residual-market): only 'residual' is stored; absent (Standard, or a room from before the option) reads 'standard'. */
+  marketModel?: 'residual';
+  /** The decision reset (RoomView.decisionReset): stamped at creation; absent on a room from before it. */
+  decisionReset?: true;
   /** Every year's market step, stored once by advance (StoredMarketYear). */
   marketByYear?: Record<string, StoredMarketYear>;
   createdAt: number;
@@ -559,6 +582,7 @@ function teamView(t: TeamRecord, currentYear: number, role: CallerRole, ownTeam?
   const results = sees ? Object.entries(t.resultsByYear) : [];
   return {
     name: t.name,
+    ...(t.displayName !== undefined ? { displayName: t.displayName } : {}),
     // Given on load to any team without one, so always present here.
     teamNumber: t.teamNumber ?? 0,
     lines: [...t.lines],
@@ -593,10 +617,15 @@ function roomView(room: RoomRecord, role: CallerRole = 'anonymous', ownTeam?: st
     ...(role === 'host' && room.editHistory ? { editHistory: room.editHistory.map(e => ({ ...e })) } : {}),
     // Market competition: absent on an older room, which reads 'off' — shown as off, not omitted.
     market: marketLevelOf(room.market),
+    ...(marketVersionOf(room.marketVersion) === 'new' ? { marketVersion: 'new' as const } : {}),
+    ...(marketScaleOf(room.marketScale) === 2 ? { marketScale: 2 as const } : {}),
+    ...(storedMarketModelOf(room.marketModel) === 'residual' ? { marketModel: 'residual' as const } : {}),
+    ...(room.decisionReset ? { decisionReset: true as const } : {}),
     ...(role === 'host' && room.marketByYear ? { marketByYear: JSON.parse(JSON.stringify(room.marketByYear)) } : {}),
     hidden: room.hidden ?? false,
     eventName: room.eventName,
     poolName: room.poolName || room.eventName,
+    ...(room.teamPoolNames ? { teamPoolNames: true } : {}),
     yearCount: room.yearCount,
     startingYear: room.startingYear,
     expectedTeams: room.expectedTeams,
@@ -606,13 +635,17 @@ function roomView(room: RoomRecord, role: CallerRole = 'anonymous', ownTeam?: st
     // Host only, the latest known year's: every other caller gets its own team's on CallerView.
     ...(role === 'host' && shownShares(room, room.marketSharesByYear)
       ? { marketShares: shownShares(room, room.marketSharesByYear) } : {}),
+    // Host only: every known year's, for the Teams tab's year selector.
+    ...(role === 'host' && sharesByYearShown(room, room.marketSharesByYear)
+      ? { marketSharesByYear: sharesByYearShown(room, room.marketSharesByYear) } : {}),
     // EVERY TEAM'S STANDING, a player's or a viewer's (the Market Survey tab):
     // the host's table's figures alone, built as the server builds them.
     ...(role === 'player' || role === 'viewer'
       ? { standings: buildStandings(
-        room.teams.map(t => ({ name: t.name, teamNumber: t.teamNumber ?? 0, lines: t.lines, results: t.resultsByYear })),
+        room.teams.map(t => ({ name: t.name, displayName: t.displayName, teamNumber: t.teamNumber ?? 0, lines: t.lines, results: t.resultsByYear })),
         room.currentYear,
         shownShares(room, room.marketSharesByYear),
+        sharesByYearShown(room, room.marketSharesByYear),
       ) } : {}),
     createdAt: room.createdAt,
     updatedAt: room.updatedAt,
@@ -692,6 +725,20 @@ function callerView(role: CallerRole, team: TeamRecord | null, room?: RoomRecord
 // ---------------------------------------------------------------- market competition
 
 /** The team's latest locked market input at or before `year` (the market counts a team that did not lock at its last lock). */
+/**
+ * THE DECISION RESET (RoomView.decisionReset): the team's input for `year` — its
+ * lock's, or not locked, the round-start input its client posted (`reset`), or
+ * none (left out of the market, `missing`). Never an earlier lock.
+ */
+function marketInputForYear(t: TeamRecord, year: number): { year: number; input: MarketLockInput; reset?: boolean } | undefined {
+  const k = String(year);
+  const locked = t.lockedYears ? t.lockedYears[k] === true : t.decisionsByYear[k] !== undefined;
+  if (locked && t.marketInputByYear?.[k]) return { year, input: t.marketInputByYear[k] };
+  const start = t.roundStartMarketByYear?.[k];
+  return start ? { year, input: start, reset: true } : undefined;
+}
+
+/** A room from before the decision reset: the latest lock at or before the year (counted `stale` if earlier). */
 function latestMarketInput(t: TeamRecord, year: number): { year: number; input: MarketLockInput } | undefined {
   for (let y = year; y >= 1; y--) {
     const k = String(y);
@@ -787,10 +834,10 @@ export class LocalSessionTransport implements SessionTransport {
       if (!SESSION_TOKEN_PATTERN.test(req.hostToken)) {
         throw new SessionError('INVALID_REQUEST', 'A room needs a valid host token.');
       }
-      // The seed is the scenario: "1" to "20" and nothing else (ROOM_SEEDS),
+      // The seed is the scenario: "1" to "20", or the named "21" and "22", and nothing else (ROOM_SEEDS),
       // refused here exactly as the handler refuses it.
       if (!isRoomSeed(req.seed)) {
-        throw new SessionError('INVALID_REQUEST', 'The seed must be a scenario from 1 to 20.');
+        throw new SessionError('INVALID_REQUEST', 'The seed must be a scenario from 1 to 22 (1 to 20, or 21 Staff Retreat, 22 Test Seed).');
       }
 
       // ⚠ THE LINE SET IS CHECKED HERE AND NOWHERE ELSE NOW. It used to be
@@ -839,6 +886,13 @@ export class LocalSessionTransport implements SessionTransport {
       // Market competition: absent reads 'off' (the form always sends the host's choice).
       const market = requestedMarketLevel(req.market);
       if (market === null) throw new SessionError('INVALID_REQUEST', 'market must be off, low, medium or high.');
+      // Market version: absent reads 'current'; only 'new' is stored (an older room, without it, reads 'current').
+      const marketVersion = requestedMarketVersion(req.marketVersion);
+      if (marketVersion === null) throw new SessionError('INVALID_REQUEST', 'marketVersion: every new room plays the New market; omit it or send "new".');
+      // Market model (pr/residual-market): absent reads 'standard'; only 'residual' is stored, and only with the market on.
+      const marketModel = requestedMarketModel(req.marketModel);
+      if (marketModel === null) throw new SessionError('INVALID_REQUEST', 'marketModel must be standard or residual.');
+      if (marketModel === 'residual' && market === 'off') throw new SessionError('INVALID_REQUEST', 'marketModel: the Residual market needs market competition on.');
 
       const store = storage();
 
@@ -867,6 +921,8 @@ export class LocalSessionTransport implements SessionTransport {
         seed: req.seed,
         eventName: req.eventName,
         ...(req.poolName?.trim() ? { poolName: req.poolName.trim() } : {}),
+        // Each team names its own pool at join (RoomView.teamPoolNames).
+        teamPoolNames: true,
         yearCount: req.yearCount,
         startingYear: req.startingYear,
         expectedTeams: req.expectedTeams,
@@ -875,6 +931,13 @@ export class LocalSessionTransport implements SessionTransport {
           developmentLevels: roomDevLevels,
         ...(startByYear ? { developmentLevelsByYear: startByYear, editHistory: startingEdits(startByYear, 'Host', now) } : {}),
         ...(market !== 'off' ? { market } : {}),
+        ...(marketVersion === 'new' ? { marketVersion } : {}),
+        // The New version's level table it was created on (pr/market-level-rescale); a room from before has none.
+        ...(marketVersion === 'new' && MARKET_NEW_SCALE_CURRENT === 2 ? { marketScale: 2 as const } : {}),
+        // The market model it was created on (pr/residual-market): only Residual market is stored.
+        ...(marketModel === 'residual' ? { marketModel } : {}),
+        // Every room from the decision reset on (RoomView.decisionReset).
+        decisionReset: true,
         currentYear: 1,
         shocks: req.shocks.map(s => ({ ...s })),
         // ⚠ A ROOM OPENS EMPTY. Teams are created by JOINING, not registered in
@@ -930,7 +993,11 @@ export class LocalSessionTransport implements SessionTransport {
       if (name.length === 0) {
         throw new SessionError('INVALID_REQUEST', 'A team needs a name.');
       }
-      const team = room.teams.find(t => t.name === name);
+      // ⚠ THE EXACT NAME FIRST, THEN THE SAME NAME IN ANY CASE OR A RENAMED
+      // DISPLAY NAME (wip/team-chosen-names). Exact first keeps an older room
+      // that happens to hold "Bob" and "bob" resolving each as it always did.
+      const team = room.teams.find(t => t.name === name)
+        ?? room.teams.find(t => sameTeamName(t.name, name) || (t.displayName !== undefined && sameTeamName(t.displayName, name)));
 
       // ⚠ A VIEWER WATCHES SOMETHING THAT EXISTS; A PLAYER MAY CREATE IT. That
       // is the whole asymmetry now that the roster is not pre-registered — the
@@ -983,7 +1050,7 @@ export class LocalSessionTransport implements SessionTransport {
         }
         // The name is the identity now, so a second person arriving with a name
         // already in the room is a COLLISION rather than a claim on a seat.
-        throw new SessionError('TEAM_TAKEN', `A team called ${team.name} is already in this room.`);
+        throw new SessionError('TEAM_TAKEN', `A team called ${teamDisplayName(team)} is already in this room.`);
       }
 
       // ---- a player creating its team -------------------------------------
@@ -1013,6 +1080,13 @@ export class LocalSessionTransport implements SessionTransport {
       // is IGNORED rather than refused — it joins and plays the room's set,
       // which is the behaviour the contract asks a server for.
       const lines = [...(room.lines ?? LINE_ORDER)];
+
+      // ⚠ THE POOL NAME RULES (teamNameProblem): 3 to 30 characters, checked
+      // only here, on CREATING a team — a returning team keeps its name. Its
+      // uniqueness regardless of case was settled by the lookup above: a name
+      // any team holds, in any case or as renamed, found that team.
+      const nameProblem = teamNameProblem(name);
+      if (nameProblem) throw new SessionError('INVALID_REQUEST', nameProblem);
 
       // ⚠ THE CLIENT'S TOKEN, WHICH IS WHAT MAKES THE FIRST JOIN REPLAYABLE.
       // The team is created owning a secret the caller ALREADY HOLDS, so if the
@@ -1109,7 +1183,8 @@ export class LocalSessionTransport implements SessionTransport {
         const entry = room.teams.find(t => t.name === teamName);
         if (!entry) throw new SessionError('TEAM_NOT_FOUND', 'That team no longer exists in this room.');
         // ⚠ A DEFENSIVE CROSS-CHECK, NOT THE NORMAL PATH — see contract.ts.
-        if (typeof req.teamName === 'string' && req.teamName.trim() !== entry.name) {
+        if (typeof req.teamName === 'string' && !sameTeamName(req.teamName, entry.name)
+          && !(entry.displayName !== undefined && sameTeamName(req.teamName, entry.displayName))) {
           throw new SessionError('BAD_RECOVERY_CODE', 'That hand-off link does not match the team named.');
         }
         team = entry;
@@ -1122,11 +1197,14 @@ export class LocalSessionTransport implements SessionTransport {
         if (typeof req.teamName !== 'string') throw new SessionError('INVALID_REQUEST', 'teamName must be a string.');
         if (typeof req.recoveryCode !== 'string') throw new SessionError('INVALID_REQUEST', 'recoveryCode must be a string.');
         const name = req.teamName.trim();
-        const found = room.teams.find(t => t.name === name);
+        // The joined name exactly, else in any case or as the host renamed it (as join).
+        const found = room.teams.find(t => t.name === name)
+          ?? room.teams.find(t => sameTeamName(t.name, name) || (t.displayName !== undefined && sameTeamName(t.displayName, name)));
         if (!found) throw new SessionError('TEAM_NOT_FOUND', `${name} is not a team in this room.`);
         team = found;
 
-        const key = attemptKeyFor(room.code, name);
+        // Keyed by the team's handle, so every spelling counts against one limit.
+        const key = attemptKeyFor(room.code, found.name);
         if (isReclaimBlocked(key)) {
           throw new SessionError('TOO_MANY_ATTEMPTS', 'Too many wrong recovery codes. Try again later.');
         }
@@ -1292,6 +1370,16 @@ export class LocalSessionTransport implements SessionTransport {
         // reloaded tab does) replaces that year and leaves every other alone.
         team.resultsByYear[String(req.yearNumber)] = req.result;
         storeSharesIfComplete(room, req.yearNumber);
+        // THE NEXT ROUND'S START (SubmitRequest.market with a result, no lock), in
+        // a room with the reset and the market on: kept for the round it opens —
+        // only while that round is the room's current one — and used if the team
+        // does not lock it.
+        if (req.decisions === undefined && req.market !== undefined && room.decisionReset
+          && marketLevelOf(room.market) !== 'off' && req.yearNumber + 1 === room.currentYear) {
+          const start = validMarketLockInput(req.market, room.lines ?? LINE_ORDER);
+          if (!start) throw new SessionError('INVALID_REQUEST', 'A round-start market input needs its rates and book.');
+          team.roundStartMarketByYear = { ...(team.roundStartMarketByYear ?? {}), [String(room.currentYear)]: start };
+        }
       }
 
       saveRoom(room);
@@ -1487,6 +1575,38 @@ export class LocalSessionTransport implements SessionTransport {
     }, true);
   }
 
+  renameTeam(req: RenameTeamRequest): Promise<RenameTeamResponse> {
+    return this.call(() => {
+      const room = loadRoom(req.code);
+      const { role } = callerOf(room, req.token);
+      if (role !== 'host') throw new SessionError('NOT_HOST', 'Only the host may rename a team.');
+      if (typeof req.teamName !== 'string' || typeof req.newName !== 'string') {
+        throw new SessionError('INVALID_REQUEST', 'teamName and newName must be strings.');
+      }
+      const target = req.teamName.trim();
+      const team = room.teams.find(t => t.name === target)
+        ?? room.teams.find(t => sameTeamName(t.name, target) || (t.displayName !== undefined && sameTeamName(t.displayName, target)));
+      if (!team) throw new SessionError('TEAM_NOT_FOUND', `${target} is not a team in this room.`);
+      const newName = req.newName.trim();
+      const problem = teamNameProblem(newName);
+      if (problem) throw new SessionError('INVALID_REQUEST', problem);
+      const shown = teamDisplayName(team);
+      if (newName === shown) return { room: roomView(room, 'host') };
+      if (teamNameTaken(room.teams, newName, team)) {
+        throw new SessionError('TEAM_TAKEN', `A team called ${newName} is already in this room.`);
+      }
+      const edit: GameEdit = {
+        at: Date.now(), by: 'Host', yearNumber: Math.min(room.currentYear, room.yearCount),
+        kind: 'team-renamed', teamNumber: team.teamNumber ?? 0, fromName: shown, toName: newName,
+      };
+      // Back to the joined name clears the rename rather than storing it twice.
+      if (newName === team.name) delete team.displayName; else team.displayName = newName;
+      room.editHistory = [...(room.editHistory ?? []), edit];
+      saveRoom(room);
+      return { room: roomView(room, 'host'), edit };
+    }, true);
+  }
+
   advance(req: AdvanceRequest): Promise<AdvanceResponse> {
     return this.call(() => {
       const room = loadRoom(req.code);
@@ -1515,10 +1635,12 @@ export class LocalSessionTransport implements SessionTransport {
         );
       }
 
-      // ⚠ A TEAM UNLOCKED AND NOT RE-LOCKED PLAYS ITS PREVIOUS LOCKED DECISIONS
-      // (real locking). undoLock keeps the set it had sent so its form reopens on
-      // it; if the team never locks it again, it never counted — drop it, so the
-      // replay (decisionsForYear) and the market both read the last lock.
+      // ⚠ A TEAM UNLOCKED AND NOT RE-LOCKED DID NOT LOCK THE YEAR (real locking).
+      // undoLock keeps the set it had sent so its form reopens on it; if the team
+      // never locks it again, it never counted — drop it, so the replay
+      // (decisionsForYear) and the market both treat the year as not locked: the
+      // round's start (the reset), or in a room from before the reset, the last
+      // lock.
       const y = String(room.currentYear);
       for (const t of room.teams) {
         if (t.lockedYears?.[y] === false) {
@@ -1530,9 +1652,13 @@ export class LocalSessionTransport implements SessionTransport {
       const level = marketLevelOf(room.market);
       if (level !== 'off') {
         const stored = marketYearForAdvance({
-          code: room.code, seed: room.seed, level, lines: room.lines ?? LINE_ORDER, year: room.currentYear,
+          code: room.code, seed: room.seed, level, version: marketVersionOf(room.marketVersion),
+          scale: marketScaleOf(room.marketScale),
+          model: storedMarketModelOf(room.marketModel),
+          lines: room.lines ?? LINE_ORDER, year: room.currentYear,
           roster: room.teams.filter(t => t.joined).map(t => ({
-            name: t.name, teamNumber: t.teamNumber ?? 0, latest: latestMarketInput(t, room.currentYear),
+            name: t.name, teamNumber: t.teamNumber ?? 0,
+            latest: room.decisionReset ? marketInputForYear(t, room.currentYear) : latestMarketInput(t, room.currentYear),
           })),
           previous: room.marketByYear?.[String(room.currentYear - 1)],
         });

@@ -153,7 +153,29 @@ import { newLossEngineRuns } from '../data/pricingParameters';
  * comment asking the next reader to keep them in step by hand. That is the
  * keyed-lookup defect in its plainest form.
  */
-export const SAVE_KEY = 'riskpool_gamestate_v52';
+export const SAVE_KEY = 'riskpool_gamestate_v67';
+
+/**
+ * ⚠ v58 (pr/named-scenarios): SCENARIO 20 PLAYS A NEW SEED. A game saved on
+ * scenario 20 replays its years on the instance its setup names, and "20" now
+ * builds a different instance (its old seed is the named scenario Test Seed,
+ * "22"), so an old save would replay on the wrong game. Past every key on any
+ * branch (v57 is aws's).
+ *
+ * ⚠ v62 (pr/development-ranges): THE ADVERSE DEVELOPMENT RANGES NARROWED —
+ * Low 0–5%, Mid 3–8%, High 7–15% (were 1–5%, 5–15%, 15–20%). A hosted or Test
+ * player game replays its years with the λ each level now draws, so a v61 save
+ * would reload with different results from the ones it was played on. Past
+ * aws's v61 (pr/market-level-rescale, merged above v59); v60, which that
+ * branch skipped for this one, was never shipped. v60 and v61 are retired; no
+ * branch uses v62.
+ *
+ * ⚠ v63 (pr/round-paid-in-capital): THE PAID-IN CAPITAL IS ROUND — WC $2.0M,
+ * GL $8.0M, Property $8.5M (were $0 / $8.06M / $8.53M). Every game's pre-game
+ * starts on it, so every opening surplus moves (WC about +$2.4M) and a v62 save
+ * would replay its years from an opening it was not played on. Past every key
+ * on any branch (v62 is aws's); v62 is retired.
+ */
 
 /**
  * ⚠ v11 SINCE LOSS ENGINE COMMIT 4a — A REAL SCHEMA CHANGE. A team's decision is
@@ -343,7 +365,64 @@ export const SAVE_KEY = 'riskpool_gamestate_v52';
 // (pr/pregame-65). A v51 save's pre-game, opening and default decisions were
 // made by the old history, capital and seeds; replayed here they would not
 // match. v51 is retired.
-export const RETIRED_SAVE_KEYS: readonly string[] = ['riskpool_gamestate_v10', 'riskpool_gamestate_v11', 'riskpool_gamestate_v12', 'riskpool_gamestate_v13', 'riskpool_gamestate_v14', 'riskpool_gamestate_v15', 'riskpool_gamestate_v16', 'riskpool_gamestate_v17', 'riskpool_gamestate_v18', 'riskpool_gamestate_v19', 'riskpool_gamestate_v20', 'riskpool_gamestate_v21', 'riskpool_gamestate_v22', 'riskpool_gamestate_v23', 'riskpool_gamestate_v24', 'riskpool_gamestate_v25', 'riskpool_gamestate_v26', 'riskpool_gamestate_v27', 'riskpool_gamestate_v28', 'riskpool_gamestate_v29', 'riskpool_gamestate_v30', 'riskpool_gamestate_v31', 'riskpool_gamestate_v32', 'riskpool_gamestate_v33', 'riskpool_gamestate_v34', 'riskpool_gamestate_v35', 'riskpool_gamestate_v36', 'riskpool_gamestate_v37', 'riskpool_gamestate_v38', 'riskpool_gamestate_v39', 'riskpool_gamestate_v40', 'riskpool_gamestate_v41', 'riskpool_gamestate_v42', 'riskpool_gamestate_v43', 'riskpool_gamestate_v44', 'riskpool_gamestate_v45', 'riskpool_gamestate_v46', 'riskpool_gamestate_v47', 'riskpool_gamestate_v48', 'riskpool_gamestate_v49', 'riskpool_gamestate_v50', 'riskpool_gamestate_v51'];
+// ⚠ v53: LEGISLATION CHANGE AND WORKERS COMP LEGISLATION REDESIGNED
+// (pr/legislation-step): Legislation Change's GL surge becomes one large GL
+// claim, both lose their fading reserve strengthening, and both step their
+// line's development up from the event year to the end of the game. A v52 save
+// holding either event replays to different losses, and its rates and covers
+// were priced on the old map. v52 is retired.
+// ⚠ v55: MARKET VERSION (pr/market-new-version). A hosted team's setup can carry
+// marketVersion 'new', and a New-version market room's line state carries
+// fixedAdminBase (the fixed admin's year-1 base), which every later year's admin
+// reads. A Single player or Test player game has neither and plays as before,
+// but the key moves once with the schema. v54 is retired.
+// ⚠ v56: NEW-VERSION INTAKE AT AVERAGE QUALITY (pr/market-new-intake). A
+// New-version market room's members taken in now arrive at 1.00, so its stored
+// results — which a reload replays — and every later year's step differ from a
+// v55 save's. Single player, Test player and Current rooms play as before. v55
+// is retired.
+// ⚠ v57: NEW-VERSION INTAKE AT 0.95 (pr/market-new-intake-095). A New-version
+// market room's members taken in now arrive at 0.95, not 1.00, so its stored
+// results and every later year's step differ from a v56 save's. Single player,
+// Test player and Current rooms play as before. v56 is retired.
+// ⚠ v59: NEW-VERSION FIXED ADMIN AT 25% (pr/market-fixed-admin-25). A
+// New-version market room's admin booked now holds 25% of year-1 admin fixed,
+// not 50%, so its results — which a reload replays — differ from a v58 save's.
+// Single player, Test player and Current rooms play as before. v58 (aws's,
+// pr/named-scenarios, merged above v57) is retired, and v57 with it.
+// ⚠ v61: THE NEW VERSION'S LEVELS RESCALED (pr/market-level-rescale). A
+// New-version room created from now on is stamped with the rescaled table
+// (marketScale 2) and its Medium and High play different values, so its results
+// differ from a v59 save's. Single player, Test player and Current rooms play as
+// before. v59 is retired. ⚠ v60 IS SKIPPED, NOT RETIRED: it is left for the
+// adverse-development ranges branch, in progress and not yet pushed, so no two
+// pull requests share a key.
+// ⚠ v62: THE ADVERSE DEVELOPMENT RANGES NARROWED (pr/development-ranges; see
+// SAVE_KEY). It took v62, past aws's v61, rather than the skipped v60; v60 and
+// v61 are retired.
+// ⚠ v63: THE PAID-IN CAPITAL IS ROUND (pr/round-paid-in-capital; see
+// SAVE_KEY). v62 is retired.
+// ⚠ v64: EVERY DECISION RESETS AT THE START OF EACH ROUND, YEAR 1 INCLUDED
+// (pr/decision-reset; decisionDefaults resetDecisionSet). A save's current
+// decisions used to be the year before's carried forward (and year 1's the prior
+// board's 65% with its covers); a v63 save would reopen a round on those, so it
+// is retired. Taken past aws's v63 (pr/round-paid-in-capital).
+// ⚠ v65 SINCE COVER COSTS TWICE ITS TABLE PRICE
+// (wip/cover-price-double; COVER_PRICE_FACTOR). A v64 replay would charge the
+// per-occurrence and aggregate covers at the table's price from year 1, and so
+// strike every covered team's rate and surplus differently. Cleared the same way.
+// ⚠ v66: NEW IS THE ONLY MARKET VERSION FOR NEW ROOMS (pr/market-new-only).
+// Room creation now always stores the New version (and its level table), where
+// a room created without a choice used to be Current; a hosted team's setup
+// therefore carries marketVersion 'new' in every new market room. Single player,
+// Test player and rooms created before (Current ones included) play as before.
+// Taken past aws's v65 (wip/cover-price-double, #116); v65 is retired.
+// ⚠ v67: THE MARKET MODEL (pr/residual-market). A Residual market room's team
+// game carries setup.marketModel 'residual' and plays its own exposure and loss
+// trends, in play and in its pre-game history; its stored market years carry
+// the residual market. A v66 save predates the option. Standard rooms, single
+// player and Test player play as before; v66 is retired.
+export const RETIRED_SAVE_KEYS: readonly string[] = ['riskpool_gamestate_v10', 'riskpool_gamestate_v11', 'riskpool_gamestate_v12', 'riskpool_gamestate_v13', 'riskpool_gamestate_v14', 'riskpool_gamestate_v15', 'riskpool_gamestate_v16', 'riskpool_gamestate_v17', 'riskpool_gamestate_v18', 'riskpool_gamestate_v19', 'riskpool_gamestate_v20', 'riskpool_gamestate_v21', 'riskpool_gamestate_v22', 'riskpool_gamestate_v23', 'riskpool_gamestate_v24', 'riskpool_gamestate_v25', 'riskpool_gamestate_v26', 'riskpool_gamestate_v27', 'riskpool_gamestate_v28', 'riskpool_gamestate_v29', 'riskpool_gamestate_v30', 'riskpool_gamestate_v31', 'riskpool_gamestate_v32', 'riskpool_gamestate_v33', 'riskpool_gamestate_v34', 'riskpool_gamestate_v35', 'riskpool_gamestate_v36', 'riskpool_gamestate_v37', 'riskpool_gamestate_v38', 'riskpool_gamestate_v39', 'riskpool_gamestate_v40', 'riskpool_gamestate_v41', 'riskpool_gamestate_v42', 'riskpool_gamestate_v43', 'riskpool_gamestate_v44', 'riskpool_gamestate_v45', 'riskpool_gamestate_v46', 'riskpool_gamestate_v47', 'riskpool_gamestate_v48', 'riskpool_gamestate_v49', 'riskpool_gamestate_v50', 'riskpool_gamestate_v51', 'riskpool_gamestate_v52', 'riskpool_gamestate_v53', 'riskpool_gamestate_v54', 'riskpool_gamestate_v55', 'riskpool_gamestate_v56', 'riskpool_gamestate_v57', 'riskpool_gamestate_v58', 'riskpool_gamestate_v59', 'riskpool_gamestate_v60', 'riskpool_gamestate_v61', 'riskpool_gamestate_v62', 'riskpool_gamestate_v63', 'riskpool_gamestate_v64', 'riskpool_gamestate_v65', 'riskpool_gamestate_v66'];
 
 /**
  * Fields dropped on the way out.

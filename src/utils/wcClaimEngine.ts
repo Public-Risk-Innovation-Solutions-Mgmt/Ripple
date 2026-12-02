@@ -81,6 +81,7 @@ import type {
 import { deriveSubRng } from './random';
 import { FREQUENCY_TREND_PER_YEAR, SEVERITY_TREND_PER_YEAR } from '../data/pricingParameters';
 import { limitedExpectedValue, memoizeByYear } from './claimMath';
+import { severityTrendPerYear } from './marketModel';
 import { EXPERIENCE_SPLIT_POINT } from './memberLossHistory';
 import {
   RISK_QUALITY_CENTRE,
@@ -234,7 +235,8 @@ export const WC_SEVERITY_TREND_PER_YEAR = SEVERITY_TREND_PER_YEAR.WC;
 // while wcFrequencyTrend above deliberately does not), so years -2, -1, 0 and
 // 1 share one cache entry.
 export const wcSeverityTrend = memoizeByYear(
-  (yearNumber: number) => Math.pow(1 + WC_SEVERITY_TREND_PER_YEAR, Math.max(1, yearNumber) - 1),
+  // The model's per-unit trend (utils/marketModel): WC_SEVERITY_TREND_PER_YEAR in Standard; the memo keeps one cache per model.
+  (yearNumber: number) => Math.pow(1 + severityTrendPerYear('WC'), Math.max(1, yearNumber) - 1),
   yearNumber => Math.max(1, yearNumber),
 );
 
