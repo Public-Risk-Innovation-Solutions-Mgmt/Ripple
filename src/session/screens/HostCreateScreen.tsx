@@ -26,7 +26,7 @@ import { sessionTransport, isSessionError, type ScheduledShockSpec, type Session
 import type { DevelopmentLevels } from '../contract';
 import { DevelopmentByYearTable, DevelopmentLevelSelect, ShockScheduleFields, type LevelsRow } from '../../components/GameRulesFields';
 import { startingEdits, startingLevelsByYear } from '../../utils/gameEdits';
-import { ADVERSE_DEVELOPMENT_RANGE, ADVERSE_DEVELOPMENT_DEFAULT_LEVEL, MARKET_DEFAULT_LEVEL, MARKET_LEVELS, MARKET_MODEL_DEFAULT, MARKET_NEW_FIXED_ADMIN, RESIDUAL_MARKET, type DevelopmentSetting, type MarketLevel, type MarketModel } from '../../data/pricingParameters';
+import { ADVERSE_DEVELOPMENT_RANGE, ADVERSE_DEVELOPMENT_DEFAULT_LEVEL, MARKET_DEFAULT_LEVEL, MARKET_LEVELS, MARKET_MODEL_DEFAULT, MARKET_MODEL_OFFERED, RESIDUAL_MARKET, type DevelopmentSetting, type MarketLevel, type MarketModel } from '../../data/pricingParameters';
 import type { CoverageLine, GameSetupSettings } from '../../types/simulation';
 import { GAME_LENGTH_YEARS } from '../../data/defaultAssumptions';
 import { LINE_FULL_NAME } from '../../utils/lineDisplay';
@@ -185,8 +185,9 @@ export default function HostCreateScreen({ soloTest }: { soloTest?: SoloTestMode
         ...(devMode === 'advanced' ? { developmentLevelsByYear: advancedByYear() } : {}),
         shocks,
         market,
-        // Only with the market on: the server refuses a Residual market room without one.
-        ...(market !== 'off' ? { marketModel } : {}),
+        // Only with the market on (the server refuses a Residual market room without one), and only while the model
+        // is offered (MARKET_MODEL_OFFERED): otherwise nothing is sent and the room is Standard.
+        ...(MARKET_MODEL_OFFERED && market !== 'off' ? { marketModel } : {}),
       });
       // ⚠ PERSIST THE HOST TOKEN BEFORE NAVIGATING. The room exists the moment
       // createRoom resolves; a navigation that happened first and then failed to
@@ -344,25 +345,15 @@ export default function HostCreateScreen({ soloTest }: { soloTest?: SoloTestMode
                 {MARKET_LEVELS.map(l => <option key={l} value={l}>{l[0].toUpperCase() + l.slice(1)}</option>)}
               </select>
             </label>
-            <p className="mt-1.5 text-xs text-black">
-              {market === 'off'
-                ? 'Off: each team\'s book moves only on its own New Members and Non-Renewal, as in Single player.'
-                : <>Members move between teams on price. Each year, when you advance, members of a dearer team may leave for a
-                  cheaper one; teams take members in only up to their New Members appetite. {market === 'low' ? 'Low' : market === 'medium' ? 'Medium' : 'High'}: {
-                  market === 'low' ? 'members are slow to move and the best of them go first only gently.'
-                    : market === 'medium' ? 'a few percent of a much dearer team\'s book moves each year, mostly its better risks.'
-                      : 'members are quick to move, and the best risks go first.'}</>}
+            {/* ONE LINE, THE SAME AT EVERY LEVEL (pr/hide-market-explanation): it replaces the paragraph that described
+                how members move at each level (Off / Low / Medium / High) and the fixed-admin note. */}
+            <p className="mt-1.5 text-xs text-black" data-testid="market-level-help">
+              How hard pools compete for members on price. The higher the level, the more members move each year from
+              pricier pools to cheaper ones.
             </p>
-            {/* NEW IS THE ONLY MARKET FOR NEW ROOMS (pr/market-new-only): no version choice; every room created
-                plays the New version. Its fixed admin is said here, with the market's level. */}
-            {market !== 'off' && (
-              <p className="mt-1.5 text-xs text-black" data-testid="market-admin-note">
-                {MARKET_NEW_FIXED_ADMIN.share * 100}% of each team&apos;s admin is fixed at its year-1 dollars, growing{' '}
-                {MARKET_NEW_FIXED_ADMIN.trend * 100}% a year, so a team whose book shrinks keeps some of its overheads.
-              </p>
-            )}
-            {/* THE MARKET MODEL (pr/residual-market): Standard plays as before; Residual market is the host's option. */}
-            {market !== 'off' && (
+            {/* THE MARKET MODEL (pr/residual-market): Standard plays as before; Residual market is the host's option —
+                not offered for now (MARKET_MODEL_OFFERED): every room created here is Standard. */}
+            {MARKET_MODEL_OFFERED && market !== 'off' && (
               <>
                 <label className="mt-3 block max-w-[220px]">
                   <span className="text-xs font-medium uppercase tracking-wide text-slate-500">Market model</span>

@@ -93,7 +93,7 @@ add, reset, disable or delete other admins.
 | Adverse development by year | Simple | Simple: the level above, every year. Advanced: a table, a row per year and a column per line, set as in Edit game (a level applies from that year onward); it starts from the simple choices, and going back to Simple warns that the per-year choices are lost |
 | Shock schedule | empty | add events by year, or Randomise (2–4 events, never year 1) |
 | Market competition | Medium | Off, Low, Medium, High (section 5). A room created before the setting reads Off |
-| Market model | Standard | Standard or Residual market, with the market on (section 5). Shown on Game Setup and in the change history. A room created before the option reads Standard |
+| Market model | Standard | Not offered for now: every room created is Standard (`MARKET_MODEL_OFFERED`). A room already created on the Residual market keeps it, and says so on Game Setup, in the change history and on the Teams tab (section 5) |
 
 The host gets a resume code for reopening the room elsewhere, and can hide the event from the lobby.
 
@@ -384,7 +384,9 @@ value, its reason and the measurements are in `pricingParameters.ts` ("MARKET VE
 
 ### The market model: Standard or Residual market (host option)
 
-On room setup, with the market on, the host picks the **market model**: **Standard** (the default) or **Residual
+**Not offered for now** (`MARKET_MODEL_OFFERED` is false): room setup shows no Market model selector and every room
+created is Standard; the Residual market stays in the code, and a room already created on it keeps playing it. When
+offered, on room setup, with the market on, the host picks the **market model**: **Standard** (the default) or **Residual
 market**. Standard plays exactly as above. The model is stored with the room and with every year's market step, so
 replays and rejoins read what was played; a room created before the option reads Standard. Single player and Test
 player have no market and are unchanged. Game Setup and the change history name the model, and a Residual market

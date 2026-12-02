@@ -7,8 +7,9 @@
 //   SCREENSHOTS=1 ... also writes docs/screenshots/market-new-version/*.png
 //
 // Room setup offers the market's level (Medium by default) and NO version
-// choice; its note says a quarter of each team's admin is fixed. Game Setup and
-// the change history name the level and no version. Four teams priced from 30%
+// choice; under it one help line, the same at every level, and no fixed-admin
+// note (pr/hide-market-explanation). Game Setup and the change history name the
+// level, no version, no fixed admin and no market model. Four teams priced from 30%
 // funding to the dearest, two years: members move (the dearest team's book
 // shrinks, the cheapest's grows) on the host's Teams tab; the teams' screens show
 // no market results; a rejoin on a second device replays the years exactly (its
@@ -134,13 +135,21 @@ async function setupRoom(host, API, name, version) {
   const levels = await host.$$eval('[data-testid="market-level"] option', os => os.map(o => o.textContent.trim()));
   ok(await host.inputValue('[data-testid="market-level"]') === 'medium' && levels.join('/') === 'Off/Low/Medium/High',
     'the market\'s level stays: Off / Low / Medium / High, Medium by default', levels.join('/'));
-  const note = await host.textContent('[data-testid="market-admin-note"]');
-  ok(/25% of each team.s admin is fixed at its year-1 dollars, growing\s+3% a year/.test(note), 'the setup says a quarter of each team\'s admin is fixed, growing 3% a year', note);
-  await host.selectOption('[data-testid="market-level"]', 'off');
-  ok(await host.locator('[data-testid="market-admin-note"]').count() === 0, 'with the market Off, no admin note');
+  // pr/hide-market-explanation: one help line under the selector, the same at every level; no per-level
+  // explanation and no fixed-admin note at any level.
+  const HELP = 'How hard pools compete for members on price. The higher the level, the more members move each year from pricier pools to cheaper ones.';
+  const helps = [];
+  for (const lv of ['off', 'low', 'medium', 'high']) {
+    await host.selectOption('[data-testid="market-level"]', lv);
+    helps.push({ lv, help: (await host.textContent('[data-testid="market-level-help"]')).replace(/\s+/g, ' ').trim(),
+      admin: await host.locator('[data-testid="market-admin-note"]').count(),
+      text: /admin is fixed|members of a dearer team|Members move between teams/.test(await host.textContent('body')) });
+  }
+  ok(helps.every(h => h.help === HELP && h.admin === 0 && !h.text),
+    'under the selector, one help line, the same at every level, and no explanation or fixed-admin note at any level', JSON.stringify(helps));
   await host.selectOption('[data-testid="market-level"]', 'medium');
   await shot(host, '01-room-setup-market.png',
-    host.locator('div', { has: host.locator('[data-testid="market-level"]') }).filter({ has: host.locator('[data-testid="market-admin-note"]') }).last());
+    host.locator('div', { has: host.locator('[data-testid="market-level"]') }).filter({ has: host.locator('[data-testid="market-level-help"]') }).last());
   await host.click('[data-testid="create-room"]');
   await host.waitForSelector('[data-testid="room-code"]', { timeout: 30000 });
   const code = (await host.textContent('[data-testid="room-code"]')).trim();
@@ -150,10 +159,10 @@ async function setupRoom(host, API, name, version) {
   const levelNote = await host.textContent('[data-testid="market-level-note"]');
   ok(/Market competition: Medium\./.test(levelNote) && !/version|Current/i.test(levelNote) && await host.locator('[data-testid="market-current-note"]').count() === 0,
     'Game Setup names the level ("Market competition: Medium.") with no version wording', levelNote);
-  ok(/25% of each team.s admin is fixed/.test(levelNote), 'and says what is fixed of each team\'s admin');
+  ok(!/admin is fixed/.test(levelNote) && !/Market model/.test(levelNote), 'and no fixed-admin line and no market model (pr/hide-market-explanation)', levelNote);
   const hist = (await host.textContent('[data-testid="edit-history-note"]')).trim();
-  // pr/residual-market: the change history names the room's market model too (Standard here).
-  ok(hist === 'Market competition: Medium · Market model: Standard (set when the room was created).', 'the change history opens with the level and the market model, no version wording', hist);
+  // pr/hide-market-explanation: a Standard room's change history names no market model.
+  ok(hist === 'Market competition: Medium (set when the room was created).', 'the change history opens with the level alone', hist);
   await shot(host, '02-game-setup.png');
 
   // ---- four teams join and set their year -------------------------------------
