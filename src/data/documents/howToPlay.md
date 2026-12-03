@@ -6,58 +6,53 @@ CALCULATES IT: no percentiles, curves, retentions, layer structures, pricing
 methods, interest rules, parameters or other engine detail. Recorded in
 docs/PENDING_MULTIPLAYER.md as well.
 
-TEMPLATE. Shown in the Introduction tab after the Welcome Memorandum. One token,
-filled in IntroductionPage:
-  LOANS_PARAGRAPH   the paragraph on loans between lines, ONLY WHEN THE GAME HAS
-                    MORE THAN ONE LINE; empty otherwise
+TEMPLATE. Shown in the Introduction tab after the Welcome Memorandum. The text
+is the Board's, word for word (pr/intro-memos); its years and its length are
+READ FROM THE GAME (IntroductionPage's buildHowToPlayValues), so a five-year
+game from 2027 reads exactly as the Board wrote it:
+  lengthWord   the game's length as a word: "five" ("five-year", "over five
+               years"); a length past ten is written in digits
+  firstYear    the game's first year (2027)
+  lastYear     its last year (2031)
+  length       its length in digits: "Year 5"
 -->
 
-Your Pool has been created. Here is how the game works.
+Ripple is a {{lengthWord}}-year simulation of a governmental risk pool. Your team will manage the Pool from {{firstYear}} through {{lastYear}}, making decisions that affect member costs, financial strength and long-term results.
+
+## The objective
+
+The winning team is the one with the highest Surplus/Net Position at the end of Year {{length}}. The larger learning objective is to understand how decisions across a risk pool interact. A strong result in one year does not necessarily produce a strong result over {{lengthWord}} years.
+
+## Ground rules
+
+- Discuss decisions as a team; each functional leader makes the final decision for their area.
+- Do not use AI tools during the game.
+- Decision discussions are limited to 15 minutes in each of the first three rounds and 10 minutes in each round after that.
+- Use the provided reports and memorandums; submit decisions through the game platform.
 
 ## The yearly cycle
 
-Every year follows the same steps:
+1. Review the financial and operational reports for the prior year.
+2. Discuss and enter decisions for the upcoming year.
+3. The game leader advances the year; claims, investments and unexpected events affect the results.
+4. Review what happened, learn from it and repeat through {{lastYear}}.
 
-1. Review the reports from the year just closed.
-2. Make your decisions for the coming year.
-3. Advance the year. Claims, investments and events unfold, and the results come back.
-4. Repeat for as many years as the game runs.
+## Decisions your team makes
 
-There is no single score. The challenge is keeping coverage affordable for members while keeping the Pool strong
-enough to pay its claims, in good years and bad. Some decisions pay off quickly; others show their effect only years
-later.
+**Funding (by coverage program)** - Choose the funding level for expected claims. Higher funding increases the cushion against adverse results but raises member costs; lower funding reduces costs now but increases risk.
 
-## Your decisions
+**Reinsurance (by coverage program)** - Choose whether and how much protection to buy against large losses. Premiums for protection reduce funds available for other purposes, while retaining more risk exposes the Pool to severe losses.
 
-Some decisions are set for each coverage line; others apply to the whole Pool.
+**Underwriting (by coverage program)** - Choose how much existing business not to renew and how much new business to accept. These choices affect growth, risk mix and volatility.
 
-**Funding, by line.** How much to charge against the losses you expect. Funding at Expected charges what claims are
-expected to cost. Funding higher builds a cushion against a bad year; funding lower keeps rates down and leaves the
-Pool exposed.
+**Risk Control (by coverage program)** - Choose how much resources to dedicate to risk control initiatives. Investment in this area reduces the likelihood and consequences of losses and may take time to show in financial results.
 
-**Reinsurance, by line.** Whether to buy protection against large losses, and how much. Each option shows its yearly
-price. Cover costs money every year; going without it leaves the Pool to absorb large losses on its own.
+**Investments (Pool-wide)** - Allocate assets among cash, bonds and equities. Potentially higher returns come with greater uncertainty and possible losses.
 
-**Underwriting, by line.** How much existing business to renew and how much new business to accept. Being selective
-can improve the quality of the book, at the cost of growth.
-
-**Investments.** How the Pool's assets are divided among cash, bonds and equities, for the whole Pool.
-Higher-return investments can also lose value in a bad year.
-
-**Dividends and assessments.** Return surplus to members as a dividend, or ask them for an additional assessment. A
-dividend lowers members' cost but thins the Pool's cushion; an assessment rebuilds the cushion but asks members for
-more.
-
-{{LOANS_PARAGRAPH}}
+**Dividends and assessments (Pool-wide)** - Decide whether to return surplus to members or request additional contributions. Dividends reduce the financial cushion; assessments strengthen it but add to member costs.
 
 ## Reading the reports
 
-The Annual Statement shows the Pool's results year by year: premium, losses, expenses, investment income and
-surplus, with the balance sheet beneath. View the Pool as a whole or one line at a time — a strong line can hide a
-weak one.
+The Annual Statement shows premiums, losses, expenses, investment income and Surplus/Net Position, with a balance sheet. Review both the overall Pool and individual programs. Watch the relationship between claim obligations and available surplus, including trends that develop over multiple years.
 
-Watch how surplus moves from year to year, and how much the Pool owes in claims against the cushion it holds. A
-cushion that thins steadily is a warning, even if no single year looked bad.
-
-Your departments report their best assessment each year. None of them is certain. Their input is a starting point;
-the decisions are yours.
+Remember: decisions in one area can affect others. Choose a strategy, apply it consistently and be ready to adjust when conditions change.

@@ -1,33 +1,33 @@
-// THE INTRODUCTION TAB — its four documents, what a player sees.
+// THE INTRODUCTION TAB — its two documents, what a player sees.
 //
-// Solo (scenario 7, three lines) and hosted (a room over the local transport):
-// the Introduction tab lists the Welcome memorandum, How to Play, the Investment
-// memorandum and the Underwriting memorandum, in that order. The Investment
-// memorandum's table is Asset class, Expected return and Fee — before year 1
-// and after it (no year's-return column: see the investment memo's header) —
-// every figure filled, and the allocation it says the Pool holds is the one
-// Decision History shows for the year just played. The Underwriting memorandum
-// is its source text, exactly. The Welcome memorandum's header is three lines —
-// To: Incoming Pool Management / From: Executive Committee / Re: Welcome to
-// <the pool> — it speaks as the Executive Committee throughout, never the Board,
-// and it names the 2027 policy year. In solo the pool is the setup's; hosted it
-// is the room's POOL NAME, not the event name. The Investment and Underwriting
-// memoranda's headers are three lines the same way — To: Incoming Pool
-// Management / From: Finance Department / Re: Investment Strategy, and From:
-// Underwriting Department / Re: Who the Pool Covers — and the Investment
-// memorandum is signed by the Finance Department.
+// ⚠ RESTATED (pr/intro-memos). The tab lists TWO memos now, the Welcome
+// Memorandum and How to Play, in that order (IntroductionPage's
+// SHOWN_INTRODUCTION_MEMOS); the Investment and Underwriting memoranda are hidden,
+// not deleted, and this driver held their tables, headers and text until then.
+//
+// Solo (scenario 7, three lines, the setup's five years) and hosted (a room over
+// the local transport, three years):
+//   - the Introduction tab lists exactly Welcome Memorandum and How to Play;
+//   - the Welcome Memorandum's header is three lines — To: Incoming Pool
+//     Management / From: Board of Directors / Re: Welcome to the Pool — it speaks
+//     as the Board of Directors, never the Executive Committee, names the 2027
+//     policy year and the game's lines, gives the opening surplus as
+//     "approximately $X.X million" (the top bar's surplus, to one decimal), and is
+//     signed by the Board of Directors;
+//   - How to Play is filled from the game's length and first year: solo "a
+//     five-year simulation… from 2027 through 2031… the end of Year 5… over five
+//     years… repeat through 2031", hosted the same for three years (2027 to 2029),
+//     and its ground rule on discussion time reads "…10 minutes in each round after that";
+//   - no unfilled token anywhere, and no page errors.
 //
 //   npm run build && npx vite preview --port 4173 --strictPort &
 //   node scripts/tools/session-drivers/introduction.cjs
-const fs = require('node:fs');
-const path = require('node:path');
-const { BASE, REPO, launchBrowser, requireServer, lockAndConfirm } = require('./_shared.cjs');
+const { BASE, launchBrowser, requireServer } = require('./_shared.cjs');
 
-const DOCS = ['Welcome Memorandum', 'How to Play', 'Investment Memorandum', 'Underwriting Memorandum'];
+const DOCS = ['Welcome Memorandum', 'How to Play'];
+const LINES3 = "Workers' Compensation, General Liability and Property";
+const WORDS = { 3: 'three', 5: 'five' };
 const norm = s => s.replace(/\s+/g, ' ').trim();
-// The underwriting memo as rendered: the source without its comment and its markdown marks.
-const UW_EXPECTED = norm(fs.readFileSync(path.join(REPO, 'src/data/documents/underwritingMemorandum.md'), 'utf8')
-  .replace(/<!--[\s\S]*?-->/g, '').replace(/^#+\s*/gm, '').replace(/\*\*/g, '').replace(/\\$/gm, ''));
 
 let passed = 0, failed = 0;
 const ok = (cond, label, detail = '') => {
@@ -35,7 +35,7 @@ const ok = (cond, label, detail = '') => {
   console.log(`  ${cond ? 'ok  ' : 'FAIL'}  ${label}${detail ? `  — ${detail}` : ''}`);
 };
 
-function intro(page, mode) {
+function intro(page) {
   const tab = async name => { await page.getByRole('button', { name, exact: true }).first().click(); await page.waitForTimeout(500); };
   const titles = async () => page.$$eval('[data-testid="document-body"]', ([pane]) => {
     for (let a = pane.parentElement; a; a = a.parentElement) {
@@ -48,63 +48,58 @@ function intro(page, mode) {
     await page.locator('[data-testid="document-body"]').locator('xpath=../..').locator('nav button', { hasText: title }).first().click();
     await page.waitForTimeout(400);
   };
-  async function investment(name) {
-    await open('Investment Memorandum');
-    const body = page.locator('[data-testid="document-body"]');
-    const head = (await body.locator('table thead th').allInnerTexts()).map(t => t.trim());
-    const rows = await body.locator('table tbody tr').evaluateAll(trs => trs.map(tr => [...tr.cells].map(c => c.textContent.trim())));
-    const text = norm(await body.innerText());
-    ok(JSON.stringify(head) === JSON.stringify(['Asset class', 'Expected return', 'Fee']),
-      `${mode}, ${name}: the investment table is Asset class, Expected return, Fee`, head.join(' | '));
-    ok(rows.length === 3 && rows.map(r => r[0]).join() === 'Cash,Bonds,Equities' && rows.every(r => r.slice(1).every(c => /^\d+\.\d+%$/.test(c))),
-      `${mode}, ${name}: each class's expected return and fee are filled`, rows.map(r => r.join(' ')).join('; '));
-    ok(!/\{\{/.test(text) && !/liquidity|early-sale|early sale/i.test(text), `${mode}, ${name}: no unfilled token, and nothing on liquidity or early sale`);
-    const m = text.match(/currently holds (\d+)% cash, (\d+)% bonds and (\d+)% equities/);
-    return m ? m.slice(1).map(Number) : null;
-  }
-  return { tab, titles, open, investment };
+  return { tab, titles, open };
 }
 
-async function checkWelcome(page, s, mode, poolName) {
+// The top bar's surplus, in $M ("$62.67M" -> 62.67): the opening surplus before year 1.
+async function barSurplus(page) {
+  const chips = norm(await page.locator('[data-testid="top-bar-chips"]').innerText());
+  const m = chips.match(/Surplus (−|-)?\$([\d.]+)M/);
+  return m ? (m[1] ? -1 : 1) * Number(m[2]) : NaN;
+}
+
+async function checkWelcome(page, s, mode) {
   await s.open('Welcome Memorandum');
-  const body = page.locator('[data-testid="document-body"]');
-  const raw = await body.innerText();
+  const raw = await page.locator('[data-testid="document-body"]').innerText();
   const lines = raw.split('\n').map(x => x.trim()).filter(Boolean);
-  const head = lines.slice(lines.indexOf('Welcome Memorandum') + 1, lines.indexOf('Welcome Memorandum') + 4);
-  ok(JSON.stringify(head) === JSON.stringify(['To: Incoming Pool Management', 'From: Executive Committee', `Re: Welcome to ${poolName}`]),
-    `${mode}: the welcome memo's header is To, From and Re on three lines, to ${poolName}`, head.join(' / '));
+  const at = lines.indexOf('Welcome Memorandum');
+  const head = lines.slice(at + 1, at + 4);
+  ok(at >= 0 && JSON.stringify(head) === JSON.stringify(['To: Incoming Pool Management', 'From: Board of Directors', 'Re: Welcome to the Pool']),
+    `${mode}: the welcome memo's header is To, From and Re on three lines, from the Board of Directors`, head.join(' / '));
   const text = norm(raw);
-  ok(text.includes(`On behalf of the Executive Committee, welcome to ${poolName}.`) && text.includes('enters the 2027 policy year')
-    && text.includes("The Committee's expectations") && lines.at(-1) === 'Executive Committee' && !/Board/.test(text) && !/\{\{/.test(text),
-    `${mode}: the memo speaks as the Executive Committee, never the Board, and names the 2027 policy year`, lines.at(-1));
+  ok(text.includes('On behalf of the Board of Directors, welcome to the Pool.') && text.includes('As you enter the 2027 policy year')
+    && text.includes("The Board's expectations") && lines.at(-1) === 'Board of Directors'
+    && !/Executive Committee|Committee's/.test(text) && !/\{\{/.test(text),
+    `${mode}: the memo speaks as the Board of Directors, never the Executive Committee, names the 2027 policy year and is signed by the Board`, lines.at(-1));
+  ok(text.includes(`The Pool provides ${LINES3} coverage.`), `${mode}: it names the game's three lines`);
+  const m = text.match(/It ended the prior year with approximately (−)?\$(\d+\.\d) million in surplus\./);
+  const memo = m ? (m[1] ? -1 : 1) * Number(m[2]) : NaN;
+  const bar = await barSurplus(page);
+  ok(m !== null && Math.abs(memo - bar) <= 0.05 + 1e-9,
+    `${mode}: the opening surplus, "approximately $X.X million", is the game's own (the top bar's, to one decimal)`, `memo ${memo} / bar ${bar}`);
   return text;
 }
 
-// A memo's header: To, From and Re on three lines straight after its title.
-async function checkHeader(page, s, mode, title, want) {
-  await s.open(title);
-  const lines = (await page.locator('[data-testid="document-body"]').innerText()).split('\n').map(x => x.trim()).filter(Boolean);
-  const at = lines.indexOf(title);
-  const head = lines.slice(at + 1, at + 4);
-  ok(at >= 0 && JSON.stringify(head) === JSON.stringify(want),
-    `${mode}: the ${title}'s header is To, From and Re on three lines`, head.join(' / '));
-  return lines;
-}
-
-async function checkMemoHeaders(page, s, mode) {
-  const inv = await checkHeader(page, s, mode, 'Investment Memorandum',
-    ['To: Incoming Pool Management', 'From: Finance Department', 'Re: Investment Strategy']);
-  ok(inv.at(-1) === 'Finance Department' && !inv.some(l => /Investment Committee/.test(l)),
-    `${mode}: the Investment memorandum is signed by the Finance Department`, inv.at(-1));
-  await checkHeader(page, s, mode, 'Underwriting Memorandum',
-    ['To: Incoming Pool Management', 'From: Underwriting Department', 'Re: Who the Pool Covers']);
-}
-
-async function checkUnderwriting(page, s, mode) {
-  await s.open('Underwriting Memorandum');
-  const got = norm(await page.locator('[data-testid="document-body"]').innerText());
-  ok(got === UW_EXPECTED, `${mode}: the Underwriting memorandum is its text, exactly`,
-    got === UW_EXPECTED ? '' : `first difference at ${[...got].findIndex((c, i) => c !== UW_EXPECTED[i])}`);
+async function checkHowToPlay(page, s, mode, years) {
+  await s.open('How to Play');
+  const text = norm(await page.locator('[data-testid="document-body"]').innerText());
+  const last = 2027 + years - 1;
+  const want = [
+    `Ripple is a ${WORDS[years]}-year simulation of a governmental risk pool.`,
+    `manage the Pool from 2027 through ${last},`,
+    `at the end of Year ${years}.`,
+    `a strong result over ${WORDS[years]} years.`,
+    `repeat through ${last}.`,
+    'Decision discussions are limited to 15 minutes in each of the first three rounds and 10 minutes in each round after that.',
+  ];
+  const missing = want.filter(w => !text.includes(w));
+  ok(missing.length === 0 && !/\{\{/.test(text), `${mode}: How to Play is filled for a ${years}-year game from 2027`, missing.join(' | '));
+  ok(['The objective', 'Ground rules', 'The yearly cycle', 'Decisions your team makes', 'Reading the reports'].every(h => text.includes(h)),
+    `${mode}: How to Play carries its five sections`);
+  const labels = await page.locator('[data-testid="document-body"] strong').allInnerTexts();
+  ok(JSON.stringify(labels.map(l => l.trim())) === JSON.stringify(['Funding (by coverage program)', 'Reinsurance (by coverage program)',
+    'Underwriting (by coverage program)', 'Risk Control (by coverage program)', 'Investments (Pool-wide)', 'Dividends and assessments (Pool-wide)']),
+  `${mode}: the six decisions are bold labels`, labels.join(' | '));
 }
 
 (async () => {
@@ -126,37 +121,12 @@ async function checkUnderwriting(page, s, mode) {
   }
   await page.getByRole('button', { name: 'Single player', exact: true }).click();
   await page.waitForSelector('text=Lock Program Year', { timeout: 60000 });
-  const s = intro(page, 'solo');
-
+  const s = intro(page);
   await s.tab('Introduction');
   const t = await s.titles();
-  ok(JSON.stringify(t) === JSON.stringify(DOCS), 'solo: the Introduction tab lists the four memos, in order', t.join(' | '));
-  const before = await s.investment('before year 1');
-  ok(before !== null && before.reduce((a, b) => a + b, 0) === 100, 'solo, before year 1: the allocation the Pool holds is stated', String(before));
-  // Single-player's setup default (SetupPage), "Ripple Public Entity Risk Pool"
-  // since multiplayer's 5226457 — it was "Clearwater Public Entity Pool".
-  await checkWelcome(page, s, 'solo', 'Ripple Public Entity Risk Pool');
-  await checkMemoHeaders(page, s, 'solo');
-  await checkUnderwriting(page, s, 'solo');
-
-  await lockAndConfirm(page);
-  await page.waitForTimeout(2500);
-  const decline = page.getByRole('button', { name: /Decline/i }).first();
-  if (await decline.count() > 0) { await decline.click(); await page.waitForTimeout(800); }
-  // wip/shocks: a shock can bring a loan offer, which posts only on Confirm & Continue.
-  const confirmLoan = page.getByRole('button', { name: /Confirm & Continue/ }).first();
-  if (await confirmLoan.count() > 0) { await confirmLoan.click(); await page.waitForTimeout(800); }
-  await page.waitForSelector('text=Lock Program Year 2028', { timeout: 120000 });
-
-  await s.tab('Decision History');
-  const pool = page.getByRole('button', { name: 'Pool', exact: true }).first();
-  if (await pool.count() > 0) { await pool.click(); await page.waitForTimeout(400); }
-  const histRow = await page.locator('main table tbody tr').first().evaluate(tr => [...tr.cells].map(c => c.textContent.trim()));
-  const held = histRow.slice(2, 5).map(c => Number(c.replace('%', '')));
-  await s.tab('Introduction');
-  const after = await s.investment('after year 1');
-  ok(after !== null && JSON.stringify(after) === JSON.stringify(held),
-    'solo, after year 1: the allocation is the one Decision History shows for the year played', `${after} vs ${held}`);
+  ok(JSON.stringify(t) === JSON.stringify(DOCS), 'solo: the Introduction tab lists exactly the Welcome Memorandum and How to Play', t.join(' | '));
+  await checkWelcome(page, s, 'solo');
+  await checkHowToPlay(page, s, 'solo', 5);
 
   // ---- HOSTED -------------------------------------------------------------
   const ctx = await browser.newContext({ baseURL: BASE });
@@ -166,8 +136,6 @@ async function checkUnderwriting(page, s, mode) {
   await host.goto('/host');
   await host.waitForSelector('[data-testid="create-room"]');
   await host.fill('[data-testid="event-name"]', 'Introduction');
-  // RESTATED (wip/team-chosen-names): the host is no longer asked for a pool
-  // name — each team names its own pool at join, and the memo greets it by it.
   ok(await host.locator('[data-testid="pool-name"]').count() === 0 && await host.locator('[data-testid="pool-name-note"]').count() === 1,
     'hosted: the host is not asked for a pool name; the form says each team names its own');
   await host.selectOption('[data-testid="seed"]', '7');
@@ -182,15 +150,13 @@ async function checkUnderwriting(page, s, mode) {
   await team.click('[data-testid="join-team"]');
   await team.waitForSelector('[data-testid="session-strip"]', { timeout: 180000 });
   await team.waitForSelector('button:has-text("Introduction")', { timeout: 60000 });
-  const h = intro(team, 'hosted');
+  const h = intro(team);
   await h.tab('Introduction');
   const ht = await h.titles();
-  ok(JSON.stringify(ht) === JSON.stringify(DOCS), 'hosted: the Introduction tab lists the four memos, in order', ht.join(' | '));
-  await h.investment('before year 1');
-  const hostedMemo = await checkWelcome(team, h, 'hosted', 'Harbour Mutual');
-  ok(!hostedMemo.includes('Introduction'), "hosted: the memo names the team's own pool, never the event");
-  await checkMemoHeaders(team, h, 'hosted');
-  await checkUnderwriting(team, h, 'hosted');
+  ok(JSON.stringify(ht) === JSON.stringify(DOCS), 'hosted: the Introduction tab lists exactly the Welcome Memorandum and How to Play', ht.join(' | '));
+  const hostedMemo = await checkWelcome(team, h, 'hosted');
+  ok(!hostedMemo.includes('Introduction') && !hostedMemo.includes('Harbour Mutual'), 'hosted: the memo names neither the event nor the team\'s pool — "the Pool"');
+  await checkHowToPlay(team, h, 'hosted', 3);
 
   ok(errors.length === 0, 'no page errors', errors[0] ?? '');
   await browser.close();

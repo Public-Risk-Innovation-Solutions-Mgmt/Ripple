@@ -18,7 +18,8 @@ an adverse-development level per line (or, Advanced, per line per year), and the
 game an "Edit game" button opens the host's mid-game panel (section 2), with the same rules; the history reads
 "Test player". Single player has no such panel. Test player has no market competition either.
 
-Both show: Introduction · Rate Indication · Annual Statement · Decisions · Decision History · Year Walkthrough.
+Both show: Introduction · Rate Indication · Annual Statement · Decisions · Decision History · Year Walkthrough. The Introduction shows two memos, the Board's Welcome Memorandum and How to Play (the Investment and
+Underwriting memoranda are hidden: `SHOWN_INTRODUCTION_MEMOS` in `src/pages/IntroductionPage.tsx`).
 
 **The Annual Statement** (every mode) lays out the template's sections — Net Income Statement, Balance Sheet,
 Underwriting, Contributions, Program Year Totals, Reinsurance — over Prior and five years, then a **Market Survey**
@@ -105,7 +106,7 @@ opens with no history, as before. Test player's Advanced setup works the same wa
 **Joining.** A team opens the join link, types its **pool's name** and joins. The name is trimmed, 3 to 30
 characters, and must differ from every other team's in the room regardless of case ("Harbour Mutual" and
 "harbour mutual" are one name); the join screen says so as it is typed, and the server refuses it otherwise. It is
-the team's pool name: the team's own game calls its pool by it (welcome memo, statements, downloads) and its top bar
+the team's pool name: the team's own game calls its pool by it (statements, downloads; the welcome memo greets "the Pool") and its top bar
 reads "Team 1 | Harbour Mutual". Teams are numbered in join order, and the screens pair the number with the name:
 viewers and the host's Decisions and Charts tabs and Game Setup roster. The Market Survey, the host's Teams tab and
 the Annual Statement's Market Survey section (screen, Excel and PDF) show the name alone, in Ripple Ranking order. Each new team is shown, once, a 6-digit viewer PIN and a 4-digit recovery code.
