@@ -2087,7 +2087,16 @@ const BASELINE = process.env.RENDER_BASELINE
 // baseline plays single-player configurations, so nothing else can move, and
 // nothing does. The setup option and a Residual market room's screens are
 // residual-market.cjs's. 148 match.
-  ?? path.join(__dirname, '../../baselines/RENDER_IDENTITY_v162.json');
+// v163: THE "EVENTS SO FAR" LIST REMOVED (pr/remove-events-so-far, on aws
+// 0891229). Display only; the save key is unchanged. The control: aws 0891229's
+// own build reproduces v162 here 174 of 174. Word-diffed (RENDER_TEXT_DIR both
+// sides), 13 move — every Decisions screen at y2 (each line and the pool, in all
+// five games: the y2 games have had 2028's Economic Inflation) — and on each the
+// only words moved are the list's, removed: "Events so far 2028 Economic
+// Inflation — Prices rise quickly, and the cost of settling claims rises with
+// them. (<the game's lines>)". Nothing is added, and every other word, the
+// banner's included, matches. 161 match.
+  ?? path.join(__dirname, '../../baselines/RENDER_IDENTITY_v163.json');
 const WRITE = process.argv.includes('--write');
 const BASE_URL = process.env.RENDER_URL ?? 'http://127.0.0.1:4173';
 // The image ships chromium 1194; a newer `playwright` expects its own build and

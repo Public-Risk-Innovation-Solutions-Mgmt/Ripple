@@ -1308,7 +1308,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // only a walk code that hashes those rows' text (Year, Draws, Losses codes).
 // With the name and the codes normalised all 48 are identical to the control;
 // every figure reads as before. The statement workbooks are byte-identical.
-// The players-are-not-told-durations wording (the news and Events so far) is
+// The players-are-not-told-durations wording (the news, and the since-removed Events so far) is
 // in no export, so it moves nothing here.
 // v137: NO REGION IN THE "EVENTS THIS YEAR" ROW (pr/event-wording, on aws
 // 0c1894ab, which reproduces v136 here 48 of 48 first). 4 of 48 keys move:

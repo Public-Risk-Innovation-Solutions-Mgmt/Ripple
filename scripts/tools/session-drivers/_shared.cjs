@@ -42,11 +42,11 @@
 //   wc-legislation-name 21  event #5 by its new names: "Workers Comp Legislation"
 //                         on the host's pickers, chips and change history; the
 //                         full "...: Increased Medical Fee Schedule" on the news
-//                         banner, Events so far and the Year Walkthrough; and
+//                         banner and the Year Walkthrough (no Events so far); and
 //                         "WC Reform" nowhere — Test player and hosted.
 //   event-news-all    92  every event in the catalogue, one Test player game each:
 //                         the banner names it, says what happened and on which
-//                         lines, with no figure, and Events so far lists it;
+//                         lines, with no figure; no Events so far list;
 //                         Social Inflation's later-year notes, Nuclear Verdict's
 //                         none (pr/shock-events-display). --shots DIR saves each
 //                         banner.

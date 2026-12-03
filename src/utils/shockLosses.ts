@@ -123,7 +123,7 @@ export const SHOCK_EVENT_LABELS: Readonly<Record<string, {
  * ⚠ ONE PLAYER NAME PER EVENT, EVERY KEY (pr/shock-events-display). This
  * renamed only 'WC Reform' and passed every other key through as itself, so
  * the Year Walkthrough read 'Legislation', 'Recession', 'Investment Loss' and
- * 'Member Withdrawal' where the news, Events so far and the statements read
+ * 'Member Withdrawal' where the news and the statements read
  * SHOCK_EVENT_LABELS' 'Legislation Change', 'Economic Recession', 'Large
  * Investment Loss' and 'Large Member Withdrawal'. Every key now goes through its
  * id to the one player name; the keys themselves (R_MODEL, eventLines, the
@@ -139,7 +139,7 @@ export function catalogueDisplayName(key: string): string {
  * was written before every key got its player name (catalogueDisplayName):
  * 'WC Reform' renamed, every other key as itself. The description is stored on
  * every result and in saves, so this keeps every result byte-identical; no
- * player screen reads it (the news, Events so far and the Year Walkthrough read
+ * player screen reads it (the news and the Year Walkthrough read
  * the player name).
  */
 export function recordCatalogueName(key: string): string {
