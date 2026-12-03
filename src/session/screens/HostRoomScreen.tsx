@@ -23,7 +23,7 @@ import { useRoom } from '../client/useRoom';
 import { eventStatusOf, teamDisplayName, teamLabel } from '../contract';
 import { EditGamePanel } from '../../components/EditGamePanel';
 import type { YearSettings } from '../../utils/gameEdits';
-import { MARKET_NEW_FIXED_ADMIN } from '../../data/pricingParameters';
+import { MARKET_MODEL_OFFERED } from '../../data/pricingParameters';
 import { scenarioName } from '../../utils/scenarios';
 
 interface Props {
@@ -449,16 +449,18 @@ export default function HostRoomScreen({ code }: Props) {
                   <p data-testid="market-level-note" className="mb-3 text-xs text-slate-500">
                     Market competition: <span className="font-medium text-slate-700">{room!.market![0].toUpperCase() + room!.market!.slice(1)}</span>.
                     Advancing moves members between teams on the rates they locked.
-                    {room!.marketVersion === 'new' ? ` ${MARKET_NEW_FIXED_ADMIN.share * 100}% of each team's admin is fixed at its year-1 dollars, growing ${MARKET_NEW_FIXED_ADMIN.trend * 100}% a year.` : ''}
+                    {/* pr/hide-market-explanation: the fixed-admin note ("25% of each team's admin is fixed at its year-1
+                        dollars…") is no longer shown here, as on room setup. */}
                     {/* pr/market-level-rescale: a New room created before the levels were rescaled keeps its own. */}
                     {room!.marketVersion === 'new' && room!.marketScale !== 2 && (
                       <span data-testid="market-scale-note"> This room plays the market levels it was created with, from before the levels were rescaled.</span>
                     )}
-                    {/* pr/residual-market: the room's market model, set when it was created. */}
-                    <span data-testid="market-model-note">{' '}Market model: <span className="font-medium text-slate-700">{room!.marketModel === 'residual' ? 'Residual market' : 'Standard'}</span>.
+                    {/* pr/residual-market: the room's market model, set when it was created — said while the model is
+                        offered (MARKET_MODEL_OFFERED), and always in a room created on the Residual market. */}
+                    {(MARKET_MODEL_OFFERED || room!.marketModel === 'residual') && <span data-testid="market-model-note">{' '}Market model: <span className="font-medium text-slate-700">{room!.marketModel === 'residual' ? 'Residual market' : 'Standard'}</span>.
                       {room!.marketModel === 'residual'
                         ? ' No members arrive from outside; every book grows from its own members, and dropped members and those leaving a team priced well above the room\'s average go to a hidden residual market.'
-                        : ''}</span>
+                        : ''}</span>}
                     {/* pr/market-new-only: New is the only market for new rooms; an older Current room says so. */}
                     {room!.marketVersion !== 'new' && (
                       <span data-testid="market-current-note"> This room plays the older Current market, as it was created.</span>
@@ -490,7 +492,7 @@ export default function HostRoomScreen({ code }: Props) {
               settings={{ developmentLevels: room.developmentLevels ?? {}, developmentLevelsByYear: room.developmentLevelsByYear, shocks: room.shocks }}
               lockedTeams={teams.filter(t => t.locked).map(teamLabel)}
               history={room.editHistory ?? []}
-              historyNote={`Market competition: ${(room.market ?? 'off')[0].toUpperCase() + (room.market ?? 'off').slice(1)}${room.marketVersion === 'new' || (room.market ?? 'off') === 'off' ? '' : ' · the older Current market'}${(room.market ?? 'off') === 'off' ? '' : ` · Market model: ${room.marketModel === 'residual' ? 'Residual market' : 'Standard'}`} (set when the room was created).`}
+              historyNote={`Market competition: ${(room.market ?? 'off')[0].toUpperCase() + (room.market ?? 'off').slice(1)}${room.marketVersion === 'new' || (room.market ?? 'off') === 'off' ? '' : ' · the older Current market'}${(room.market ?? 'off') === 'off' || !(MARKET_MODEL_OFFERED || room.marketModel === 'residual') ? '' : ` · Market model: ${room.marketModel === 'residual' ? 'Residual market' : 'Standard'}`} (set when the room was created).`}
               onApply={async (years: Record<string, YearSettings>) => {
                 try {
                   await sessionTransport().editGame({ code, token: hostToken, years });
