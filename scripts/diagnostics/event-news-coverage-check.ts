@@ -9,7 +9,8 @@
 // five-year game, through the engine (processYear), on three lines and on WC
 // alone (a hosted team writing one line), and its years are read the way the
 // screens read them (utils/yearEvents.eventNewsByYear; the banner is the year's
-// items, Events so far every year's):
+// items; the news by year holds every year's — the "Events so far" list that
+// showed it is removed, pr/remove-events-so-far, and the data check stands):
 //
 //   1. THE BANNER, in the year it fires, names it by its player name alone (a
 //      regional one too: no region) with the board's sentence, word for word
@@ -153,10 +154,10 @@ function partNews(): string[] {
     const extra = Object.keys(n).filter(k => !['key', 'label', 'description', 'lines'].includes(k));
     if (extra.length) out.push(`${id}: an extra field on the news (${extra.join(', ')})`);
     const rows = panel(news);
-    if (!rows.some(r => r.y === FIRE && r.n.label === n.label)) out.push(`${id}: not in Events so far for ${2025 + FIRE}`);
+    if (!rows.some(r => r.y === FIRE && r.n.label === n.label)) out.push(`${id}: not in the news for ${2025 + FIRE}`);
     const later = rows.filter(r => r.y !== FIRE);
-    if (later.length) out.push(`${id}: Events so far has later-year rows (${later.map(r => `${r.y}: ${r.n.label} — ${r.n.description}`).join(' | ')})`);
-    if (rows.length !== 1) out.push(`${id}: Events so far has ${rows.length} rows, wanted 1`);
+    if (later.length) out.push(`${id}: the news by year has later-year rows (${later.map(r => `${r.y}: ${r.n.label} — ${r.n.description}`).join(' | ')})`);
+    if (rows.length !== 1) out.push(`${id}: the news by year has ${rows.length} rows, wanted 1`);
   }
   return out;
 }
@@ -267,8 +268,8 @@ function partWalkthrough(): string[] {
   return out;
 }
 
-console.log('1-2. Every event: the banner and Events so far, in the board\'s wording (three lines)');
-check(partNews(), 'all twelve reach the banner and Events so far in the year they fire, and no later year');
+console.log('1-2. Every event: the banner and the news by year, in the board\'s wording (three lines)');
+check(partNews(), 'all twelve reach the banner and the news by year in the year they fire, and no later year');
 console.log('2b. No region, figure or duration');
 check(partNoDuration(), 'no player text names a region, gives a figure or says how long an event lasts');
 console.log('3. A team writing WC alone');

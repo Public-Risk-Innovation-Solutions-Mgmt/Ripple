@@ -273,7 +273,7 @@ export function eventDescription(name: string): string {
 /**
  * The off-map events whose news names no lines: Investment Loss touches the
  * invested assets, which its sentence already says, so the banner has no
- * "Your lines affected" line for it and Events so far no lines in brackets.
+ * "Your lines affected" line for it.
  */
 const NO_LINES: readonly string[] = ['Investment Loss'];
 

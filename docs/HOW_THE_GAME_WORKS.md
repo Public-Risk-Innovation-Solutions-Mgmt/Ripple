@@ -18,7 +18,8 @@ an adverse-development level per line (or, Advanced, per line per year), and the
 game an "Edit game" button opens the host's mid-game panel (section 2), with the same rules; the history reads
 "Test player". Single player has no such panel. Test player has no market competition either.
 
-Both show: Introduction · Rate Indication · Annual Statement · Decisions · Decision History · Year Walkthrough.
+Both show: Introduction · Rate Indication · Annual Statement · Decisions · Decision History · Year Walkthrough. The Introduction shows two memos, the Board's Welcome Memorandum and How to Play (the Investment and
+Underwriting memoranda are hidden: `SHOWN_INTRODUCTION_MEMOS` in `src/pages/IntroductionPage.tsx`).
 
 **The Annual Statement** (every mode) lays out the template's sections — Net Income Statement, Balance Sheet,
 Underwriting, Contributions, Program Year Totals, Reinsurance — over Prior and five years, then a **Market Survey**
@@ -105,7 +106,7 @@ opens with no history, as before. Test player's Advanced setup works the same wa
 **Joining.** A team opens the join link, types its **pool's name** and joins. The name is trimmed, 3 to 30
 characters, and must differ from every other team's in the room regardless of case ("Harbour Mutual" and
 "harbour mutual" are one name); the join screen says so as it is typed, and the server refuses it otherwise. It is
-the team's pool name: the team's own game calls its pool by it (welcome memo, statements, downloads) and its top bar
+the team's pool name: the team's own game calls its pool by it (statements, downloads; the welcome memo greets "the Pool") and its top bar
 reads "Team 1 | Harbour Mutual". Teams are numbered in join order, and the screens pair the number with the name:
 viewers and the host's Decisions and Charts tabs and Game Setup roster. The Market Survey, the host's Teams tab and
 the Annual Statement's Market Survey section (screen, Excel and PDF) show the name alone, in Ripple Ranking order. Each new team is shown, once, a 6-digit viewer PIN and a 4-digit recovery code.
@@ -487,8 +488,7 @@ rate.
   has it fire in its year, but its rates and the covers offered stay as the game began (the switch, `shocksOn`,
   is pinned at the first edit so replays agree).
 - **Large claims** come only from those events.
-- **What players are told about an event:** every event, in the year it fires, gets a news banner and an entry under
-  *Events so far* (Decisions page): its player name, one sentence, and which of the team's lines it touches (Large
+- **What players are told about an event:** every event, in the year it fires, gets a news banner: its player name, one sentence, and which of the team's lines it touches (Large
   Investment Loss names no lines: its sentence says what it touched). Nothing else — no region, no figure, no
   duration, no line on older claims or on what to expect. The sentences, verbatim:
   - Earthquake — A major earthquake strikes, damaging buildings and injuring people at work.
@@ -505,13 +505,14 @@ rate.
   - Large Investment Loss — Financial markets fall sharply, and the pool's invested assets lose value.
   - Large Member Withdrawal — A large member has left the pool.
 
-  A regional event's name carries no region on the banner, in *Events so far*, on the Results page's events card,
+  A regional event's name carries no region on the banner, on the Results page's events card,
   in the "Events This Year" results row, or in the claims list and download (the Results page and the claims are
   hidden today); the engine still places its large claim in the region it draws, and the Year Walkthrough keeps its
-  region row. The Results card no longer says "in force since year N". An event is listed once, in the year it fires: no later year carries a note while
+  region row. The Results card no longer says "in force since year N". An event is announced once, in the year it fires (the *Events so far* list on the Decisions page is removed; past
+  events stay on the Year Walkthrough, the statements, the exports and the charts): no later year carries a note while
   an effect is in force, since that would show when it ends. Hosts keep the full details (the schedule, the
   Parameters page, Charts' Events key).
-  - **Names:** each event has one player name — the banner, *Events so far*, the Year Walkthrough, the statements
+  - **Names:** each event has one player name — the banner, the Year Walkthrough, the statements
     and the claims download all use it (*Large Investment Loss*, *Economic Recession*, …). Hosts keep their own
     names, written one way on every host screen: "#5 Workers Comp Legislation". On Charts the tick under a year
     shows the event's number and an *Events* key above the charts gives each in full with its year.

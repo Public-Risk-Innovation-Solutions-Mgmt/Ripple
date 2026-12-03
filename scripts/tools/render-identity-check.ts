@@ -2087,7 +2087,32 @@ const BASELINE = process.env.RENDER_BASELINE
 // baseline plays single-player configurations, so nothing else can move, and
 // nothing does. The setup option and a Residual market room's screens are
 // residual-market.cjs's. 148 match.
-  ?? path.join(__dirname, '../../baselines/RENDER_IDENTITY_v162.json');
+// v163: THE "EVENTS SO FAR" LIST REMOVED (pr/remove-events-so-far, on aws
+// 0891229). Display only; the save key is unchanged. The control: aws 0891229's
+// own build reproduces v162 here 174 of 174. Word-diffed (RENDER_TEXT_DIR both
+// sides), 13 move — every Decisions screen at y2 (each line and the pool, in all
+// five games: the y2 games have had 2028's Economic Inflation) — and on each the
+// only words moved are the list's, removed: "Events so far 2028 Economic
+// Inflation — Prices rise quickly, and the cost of settling claims rises with
+// them. (<the game's lines>)". Nothing is added, and every other word, the
+// banner's included, matches. 161 match.
+// v164: THE INTRODUCTION'S TWO MEMOS (pr/intro-memos, on aws b4deec1). Display
+// only; the save key is unchanged. The control: aws b4deec1's own build
+// reproduces v163 here 174 of 174. 50 of 174 move, every one an Introduction
+// screen, on all five configurations at y0 and y2:
+//   ABSENT (20)  Introduction|doc:Investment Memorandum and doc:Underwriting
+//                Memorandum — hidden (IntroductionPage SHOWN_INTRODUCTION_MEMOS),
+//                not deleted; the harness finds no such entry to open.
+//   MOVED (30)   Introduction|doc:Welcome Memorandum, doc:How to Play and the
+//                tab's own view (-). Word-diffed (RENDER_TEXT_DIR both sides),
+//                the only words moved are the Board's new Welcome memo (From:
+//                Board of Directors, "approximately $62.3 million"), the new How
+//                to Play (five-year, 2027 through 2031 in this five-year harness;
+//                its ground rule "…10 minutes in each round after that"),
+//                and, on the tab's view, the list losing the two hidden entries
+//                and the Welcome entry's "From the Board of Directors".
+// Nothing outside the Introduction moves. 124 match; this baseline holds 154.
+  ?? path.join(__dirname, '../../baselines/RENDER_IDENTITY_v164.json');
 const WRITE = process.argv.includes('--write');
 const BASE_URL = process.env.RENDER_URL ?? 'http://127.0.0.1:4173';
 // The image ships chromium 1194; a newer `playwright` expects its own build and
