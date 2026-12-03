@@ -189,6 +189,14 @@ function rankProblems(rows, want = wantRanks(rows)) {
   console.log(`  (year 1 reached the Teams heading ${Date.now() - t1} ms after the figures)`);
   const y1 = await host.textContent('[data-testid="teams-year"]');
   ok(/^Results for 2027$/.test(y1.trim()), `after one advance the year just played, 2027, is the latest known year: "${y1.trim()}"`);
+  // ⚠ AND WAIT FOR THE ROW, TOO (pr/remove-events-so-far). The heading and a
+  // team's row can land on different host polls: measured on aws 0891229 and on
+  // the branch alike, the heading read "Results for 2027" while Harbour Mutual's
+  // row still said "2027 not reported yet", and the row filled up to ~1.3 s later
+  // (aws failed this read 2 runs of 2 back to back, the branch 0 of 2 — a race in
+  // the read, not in the app). The wait is bounded by the poll's back-off ceiling
+  // (client/pollSchedule POLL.maxMs, 10 s); a row that never fills still fails.
+  await host.waitForSelector('[data-testid="surplus-Harbour Mutual"]', { timeout: 10000 }).catch(() => {});
   ok(await host.$('[data-testid="surplus-Harbour Mutual"]') !== null, 'and the teams that played it show its figures');
   // The year's own share: the 2027 set is stored once both teams that locked have posted; until then the
   // table shows the last complete set with its year beside it ("33.3% (2026)"). Wait for 2027's own.

@@ -13,16 +13,14 @@
 //      known) — naming the event, saying in one line what it is and which of
 //      the team's lines it touches, and showing no dollars, no other figure
 //      and no level; the statement stands at 2028;
-//   3. the Decisions page lists it under "Events so far", and it stays listed
-//      after the banner is dismissed;
-//   4. the lock into 2029 brings the Earthquake's banner; both are listed;
-//   5. after the later locks, 2028's event is still listed under "Events so
-//      far" on exactly the lines the banner named, and the Results tab is off
-//      the bar. ⚠ RESTATED AT THE TAB CLEANUP: this read the Results page's own
-//      event block, with its figures; Results is hidden since (src/game/tabs.tsx
-//      HIDDEN_TABS). The panel takes its lines from the same news the banner
-//      does, so this now holds that the listing persists, not that a second,
-//      figured page agrees.
+//   3. the Decisions page has NO "Events so far" list (removed,
+//      pr/remove-events-so-far; it once listed the event there and kept it
+//      listed after the banner was dismissed); the banner shows there and can
+//      be dismissed;
+//   4. the lock into 2029 brings the Earthquake's banner, and still no list;
+//   5. after the later locks the Results tab is off the bar (src/game/tabs.tsx
+//      HIDDEN_TABS) and no list has come back. (This once held that 2028's
+//      event stayed listed on exactly the lines the banner named.)
 //
 // Hosted (only with ADMIN_TOKEN — hosting needs the sign-in): a room playing WC
 // and GL only, an Earthquake scheduled in year 2, one team. No banner after the
@@ -111,40 +109,38 @@ const LINE_NAMES = ["Workers' Compensation", 'General Liability', 'Property'];
   const cols = (await page.locator('[data-testid="statement-operating"] tr[data-row-kind="header"] th').allInnerTexts()).map(c => c.trim()).filter(c => /^\d{4}$/.test(c));
   ok(cols.at(-1) === '2028', 'and 2028\'s results are in at once — the statement stands at 2028', cols.join(' '));
 
-  // 3. Listed on the Decisions page; dismissing the banner keeps it listed.
+  // 3. ⚠ "EVENTS SO FAR" IS REMOVED (pr/remove-events-so-far). This once held that
+  //    the Decisions page listed the event and kept it listed after the banner was
+  //    dismissed. Now: the Decisions page has no such list, the banner still shows
+  //    there, and it can be dismissed.
+  const noList = async () => await page.locator('[data-testid="events-panel"], [data-testid="events-panel-item"]').count() === 0
+    && !/Events so far/i.test(await page.locator('body').innerText());
   await page.getByRole('button', { name: 'Decisions', exact: true }).first().click();
   await page.waitForTimeout(500);
-  let listed = await page.locator('[data-testid="events-panel-item"]').allInnerTexts();
-  ok(listed.length === 1 && /^2028\s+Nuclear Verdict/.test(listed[0].trim()), 'the Decisions page lists it under Events so far', listed.join(' | '));
+  ok(await noList(), 'the Decisions page has no "Events so far" list');
+  ok(await banner().count() === 1 && (await banner().getAttribute('data-year')) === '2028', 'and the 2028 banner still shows there');
   await page.click('[data-testid="event-news-dismiss"]');
   await page.waitForTimeout(300);
   ok(await banner().count() === 0, 'the banner can be dismissed');
-  ok(await page.locator('[data-testid="events-panel-item"]').count() === 1, 'and the event stays listed');
 
-  // 4. The lock into 2029: the Earthquake's banner; both listed.
+  // 4. The lock into 2029: the Earthquake's banner, and still no list.
   await lock(2030);
   const its3 = await items();
   ok(await banner().count() === 1 && (await banner().getAttribute('data-year')) === '2029' && its3.length === 1 && its3[0].startsWith('Earthquake'),
     'on the lock into 2029 the Earthquake\'s banner — and only it', its3.join(' | '));
   await page.getByRole('button', { name: 'Decisions', exact: true }).first().click();
   await page.waitForTimeout(500);
-  listed = (await page.locator('[data-testid="events-panel-item"]').allInnerTexts()).map(t => t.trim());
-  ok(listed.length === 2 && /^2028\s+Nuclear Verdict/.test(listed[0]) && /^2029\s+Earthquake/.test(listed[1]),
-    'both are listed, by year', listed.join(' | '));
+  ok(await noList(), 'and the Decisions page still has no "Events so far" list');
 
-  // 5. After the later locks 2028's event is still listed, on the banner's lines;
-  //    the Results tab, which once showed its figures, is off the bar.
+  // 5. After the later locks the Results tab, which once showed the events'
+  //    figures, is off the bar, and no list has come back. (This once held that
+  //    2028's event was still listed on exactly the banner's lines; the list is gone.)
   await lock(2031);
   const barNow = (await page.locator('nav').first().locator('button').allInnerTexts()).map(t => t.trim());
   ok(!barNow.includes('Results'), 'Test player: the Results tab is off the bar (the tab cleanup)', barNow.join(' | '));
   await page.getByRole('button', { name: 'Decisions', exact: true }).first().click();
   await page.waitForTimeout(500);
-  const later = (await page.locator('[data-testid="events-panel-item"]').allInnerTexts()).map(t => t.trim());
-  const row2028 = later.find(t => /^2028\s+Nuclear Verdict/.test(t)) ?? '';
-  const panelLines = linesIn((row2028.match(/\(([^)]*)\)\s*$/) ?? [])[1] ?? '');
-  ok(row2028 !== '', 'after the later locks 2028\'s Nuclear Verdict is still listed', later.join(' | '));
-  ok(JSON.stringify(panelLines) === JSON.stringify(bannerLines),
-    'on exactly the lines the banner named', `listed ${panelLines.join(', ')} / banner ${bannerLines.join(', ')}`);
+  ok(await noList(), 'after the later locks there is still no "Events so far" list');
 
   ok(errors.length === 0, 'Test player: no page errors', errors[0] ?? '');
   await browser.close();

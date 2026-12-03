@@ -1,5 +1,5 @@
 // ============================================================================
-// EVERY EVENT IN THE CATALOGUE REACHES THE BANNER AND EVENTS SO FAR — a driver
+// EVERY EVENT IN THE CATALOGUE REACHES THE BANNER — a driver
 // (pr/shock-events-display).
 //
 //   npm run build && npx vite preview --port 4173 --strictPort &
@@ -10,13 +10,14 @@
 // the banner reads, exactly, its player name, the board's sentence (WORDING
 // below, the same as event-news-coverage-check) and "Your lines affected" on the
 // lines it touches (Investment Loss: no lines line — its sentence says what it
-// touched) — nothing more. The Decisions page lists it under Events so far, as exactly.
-// ⚠ NO REGION, FIGURE OR DURATION anywhere on either (the engine still places a
+// touched) — nothing more. The Decisions page has NO "Events so far" list (removed,
+// pr/remove-events-so-far; it once listed the event there, as exactly).
+// ⚠ NO REGION, FIGURE OR DURATION on the banner (the engine still places a
 // regional event's large claim), and no extra line on older claims or on what
 // to expect. Social Inflation's game plays two more years and Nuclear Verdict's
-// one more with no later-year note and no banner — a note would tell players
-// when the effect ends. With --shots, each banner is saved as <id>-<name>.png,
-// and Social Inflation's Events so far two years on.
+// one more with no banner and no list — a later note would tell players when
+// the effect ends. With --shots, each banner is saved as <id>-<name>.png, and
+// Social Inflation's Decisions page two years on.
 //
 // The same twelve, through the engine on three lines and on WC alone, with
 // controls: scripts/diagnostics/event-news-coverage-check.ts.
@@ -131,24 +132,22 @@ for (const was of ['Earthquake — Central region. A major earthquake strikes.',
       const slug = name.toLowerCase().replace(/[^a-z]+/g, '-').replace(/-+$/, '');
       await banner.screenshot({ path: path.join(SHOTS, `${id.slice(1).padStart(2, '0')}-${slug}.png`) });
     }
+    // ⚠ "EVENTS SO FAR" IS REMOVED (pr/remove-events-so-far): these once held that
+    // the Decisions page listed the event in its year, exactly as the banner, with
+    // no duration or region. Now: no such list on the Decisions page.
+    const noList = async () => await page.locator('[data-testid="events-panel"], [data-testid="events-panel-item"]').count() === 0
+      && !/Events so far/i.test(await page.locator('body').innerText());
     await page.getByRole('button', { name: 'Decisions', exact: true }).first().click();
     await page.waitForTimeout(400);
-    const listed = (await page.locator('[data-testid="events-panel-item"]').allInnerTexts()).map(t => t.trim().replace(/\s+/g, ' '));
-    ok(listed.length === 1 && listed[0].startsWith(`${year} ${name}`), 'Events so far lists it in its year', listed.join(' | '));
-    const row = id === '#11' ? `${year} ${name} — ${wording}` : `${year} ${name} — ${wording} (${lines.join(', ')})`;
-    ok(listed[0] === row, "Events so far: exactly its name and the board's sentence", listed[0]);
-    ok(listed.every(t => noDuration(t) === ''), 'Events so far: no duration', listed.map(noDuration).filter(Boolean).join(' | '));
-    ok(listed.every(t => noRegion(t) === ''), 'Events so far: no region', listed.map(noRegion).filter(Boolean).join(' | '));
+    ok(await noList(), 'the Decisions page has no "Events so far" list');
     if (id === '#7' || id === '#8') {
       const extra = id === '#8' ? 2 : 1;
       for (let i = 0; i < extra; i++) await lock();
       await page.getByRole('button', { name: 'Decisions', exact: true }).first().click();
       await page.waitForTimeout(400);
-      const later = (await page.locator('[data-testid="events-panel-item"]').allInnerTexts()).map(t => t.trim().replace(/\s+/g, ' '));
       const after = await page.locator('[data-testid="event-news"]').count();
-      ok(later.length === 1 && later[0] === listed[0], `Events so far ${extra} year${extra > 1 ? 's' : ''} on: the one row, no later note`, later.join(' | '));
-      ok(later.every(t => noDuration(t) === ''), 'and no duration', later.map(noDuration).filter(Boolean).join(' | '));
-      if (id === '#8' && SHOTS) await page.locator('[data-testid="events-panel"]').screenshot({ path: path.join(SHOTS, '08-social-inflation-events-so-far.png') });
+      ok(await noList(), `${extra} year${extra > 1 ? 's' : ''} on: still no "Events so far" list, so no later note anywhere`);
+      if (id === '#8' && SHOTS) await page.screenshot({ path: path.join(SHOTS, '08-social-inflation-two-years-on.png') });
       ok(after === 0, 'and no banner in a year it only continues', '');
     }
     await page.context().close();
