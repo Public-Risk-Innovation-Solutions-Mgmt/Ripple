@@ -9,7 +9,7 @@
 //   1. the join screen explains the rule and refuses, as it is typed, a name too
 //      short or too long (the server's own refusal is the contract harness's);
 //   2. Team 1 joins as "Harbour Mutual"; its top bar reads "Team 1 | Harbour
-//      Mutual", and its welcome memo greets "Harbour Mutual";
+//      Mutual", and its welcome memo greets "the Pool" (the Board's memo, pr/intro-memos);
 //   3. a second team trying "harbour MUTUAL" is told the name is taken, and the
 //      Join button stays off; it joins as "Cedar Valley" (Team 2);
 //   4. the host's Teams tab shows both names with their numbers; the host
@@ -87,7 +87,10 @@ const shot = async (page, name) => {
     "team 1's top bar reads its number and its own pool name", await t1.textContent('[data-testid="header-pool-name"]'));
   await t1.getByRole('button', { name: 'Introduction', exact: true }).first().click();
   await t1.waitForTimeout(800);
-  ok((await t1.locator('main').innerText()).includes('welcome to Harbour Mutual'), "its welcome memo greets its own pool by name");
+  // ⚠ RESTATED (pr/intro-memos): the Board's welcome memo greets "the Pool", not
+  // the team's pool by name (it once read "welcome to Harbour Mutual"); the team's
+  // own name is the top bar's, held just above.
+  ok((await t1.locator('main').innerText()).includes('On behalf of the Board of Directors, welcome to the Pool.'), 'its welcome memo greets "the Pool", from the Board');
 
   // ---- team 2: a duplicate in another case, then its own name ------------
   const t2 = await ctx.newPage();
