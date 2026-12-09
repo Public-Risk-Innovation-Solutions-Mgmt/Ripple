@@ -228,7 +228,7 @@ export default function HostDecisionsTab({ room }: Props) {
         <div className="overflow-x-auto">
           <table data-testid="decisions-table" className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-100 text-left text-xs uppercase tracking-wide text-black">
+              <tr className="whitespace-nowrap border-b border-slate-100 text-left text-xs uppercase tracking-wide text-black">
                 <th className="px-5 py-2 font-medium">Team number</th>
                 <th className="px-5 py-2 font-medium">Team</th>
                 <th className="px-3 py-2 font-medium">Funding</th>
@@ -252,7 +252,7 @@ export default function HostDecisionsTab({ room }: Props) {
                       onClick={() => setOpenTeam(open ? null : team.name)}
                     >
                       <td data-testid={`decisions-number-${team.name}`} className="whitespace-nowrap px-5 py-2 text-black">Team {team.teamNumber}</td>
-                      <td className="px-5 py-2 font-medium text-slate-700">{teamDisplayName(team)}</td>
+                      <td className="whitespace-nowrap px-5 py-2 font-medium text-slate-700">{teamDisplayName(team)}</td>
                       {state.kind !== 'reported' ? (
                         <td colSpan={7} className="px-3 py-2 text-xs italic text-black">
                           {SPAN_NOTE[state.kind]}
