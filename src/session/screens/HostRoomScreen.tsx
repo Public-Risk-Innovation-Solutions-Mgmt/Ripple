@@ -356,12 +356,12 @@ export default function HostRoomScreen({ code }: Props) {
                 {teams.map(t => (
                   <tr key={t.name} data-testid={`team-row-${t.name}`} className="border-t border-slate-50">
                     <td data-testid={`setup-number-${t.name}`} className="whitespace-nowrap px-5 py-2.5 text-black">Team {t.teamNumber}</td>
-                    <td data-testid={`setup-name-${t.name}`} className="px-5 py-2.5 text-slate-700">{teamDisplayName(t)}</td>
+                    <td data-testid={`setup-name-${t.name}`} className="whitespace-nowrap px-5 py-2.5 text-slate-700">{teamDisplayName(t)}</td>
                     {/* ⚠ THE HOST IS NOW READING A TABLE OF DIFFERENT GAMES, not
                         of seats at one. Two teams' numbers are not comparable
                         unless this column matches, so it sits beside the name
                         rather than behind a hover. */}
-                    <td className="px-5 py-2.5">
+                    <td className="whitespace-nowrap px-5 py-2.5">
                       <span data-testid={`lines-${t.name}`} className="font-mono text-xs text-black">
                         {t.lines.join(' + ')}
                       </span>

@@ -156,7 +156,7 @@ export default function StandingsTable({
                   {/* ⚠ THE NAME ALONE. The team's lines used to follow it in a second
                       span with no space between them in the text, so a team named
                       "T" read "TWC+GL+Property"; the line view shows the lines. */}
-                  <td data-testid={`name-${t.name}`} className="px-5 py-2.5 text-slate-700">{teamDisplayName(t)}</td>
+                  <td data-testid={`name-${t.name}`} className="whitespace-nowrap px-5 py-2.5 text-slate-700">{teamDisplayName(t)}</td>
                   {state.kind === 'absent' && (
                     // ⚠ ONE CELL, IN WORDS. Nothing here can be read as a
                     // number, which is the requirement.
@@ -174,13 +174,13 @@ export default function StandingsTable({
                   {state.kind === 'reported' && (
                     <>
                       {/* The placeholder Ripple Ranking: the rank alone, an ordinal, no figure beside it. */}
-                      <td data-testid={`ripple-${t.name}`} data-rank={rippleRanks[t.name]} className="px-5 py-2.5 font-mono text-slate-700">
+                      <td data-testid={`ripple-${t.name}`} data-rank={rippleRanks[t.name]} className="whitespace-nowrap px-5 py-2.5 font-mono text-slate-700">
                         {rippleRanks[t.name] !== undefined ? ordinal(rippleRanks[t.name]) : <span className="text-black">—</span>}
                       </td>
-                      <td data-testid={`pts-${t.name}`} className="px-5 py-2.5 font-mono text-slate-700">
+                      <td data-testid={`pts-${t.name}`} className="whitespace-nowrap px-5 py-2.5 font-mono text-slate-700">
                         {state.figures.premiumToSurplus !== undefined ? state.figures.premiumToSurplus.toFixed(2) : <span className="text-black">—</span>}
                       </td>
-                      <td data-testid={`rate-${t.name}`} className="px-5 py-2.5 font-mono text-slate-700">
+                      <td data-testid={`rate-${t.name}`} className="whitespace-nowrap px-5 py-2.5 font-mono text-slate-700">
                         {effectiveView !== 'pool'
                           ? (rateText(state.figures, effectiveView) ?? <span className="text-black">—</span>)
                           // THE POOL: each line's rate, since the lines' units differ.
@@ -191,14 +191,14 @@ export default function StandingsTable({
                             </span>
                           ))}
                       </td>
-                      <td data-testid={`admin-${t.name}`} className="px-5 py-2.5 font-mono text-slate-700">
+                      <td data-testid={`admin-${t.name}`} className="whitespace-nowrap px-5 py-2.5 font-mono text-slate-700">
                         {state.figures.adminExpenseRatio !== undefined ? formatPct(state.figures.adminExpenseRatio) : <span className="text-black">—</span>}
                       </td>
                       <td data-testid={`cr-${t.name}`}
-                        className={`px-5 py-2.5 font-mono ${state.figures.yearCombinedRatio !== undefined ? colorForCombinedRatio(state.figures.yearCombinedRatio) : 'text-black'}`}>
+                        className={`whitespace-nowrap px-5 py-2.5 font-mono ${state.figures.yearCombinedRatio !== undefined ? colorForCombinedRatio(state.figures.yearCombinedRatio) : 'text-black'}`}>
                         {state.figures.yearCombinedRatio !== undefined ? formatPct(state.figures.yearCombinedRatio) : '—'}
                       </td>
-                      <td data-testid={`surplus-${t.name}`} data-value={state.figures.endingSurplus} className={`px-5 py-2.5 font-mono ${colorForSurplus(state.figures.endingSurplus)}`}>
+                      <td data-testid={`surplus-${t.name}`} data-value={state.figures.endingSurplus} className={`whitespace-nowrap px-5 py-2.5 font-mono ${colorForSurplus(state.figures.endingSurplus)}`}>
                         {formatCurrency(state.figures.endingSurplus, true)}
                       </td>
                     </>
@@ -211,7 +211,7 @@ export default function StandingsTable({
                       exposure over the room's on the line; on the pool, the
                       simple average of its line shares, over the room's lines
                       (marketShares.poolShareOf). */}
-                  <td data-testid={`share-${t.name}`} className="px-5 py-2.5 font-mono text-sky-700">
+                  <td data-testid={`share-${t.name}`} className="whitespace-nowrap px-5 py-2.5 font-mono text-sky-700">
                     {(() => {
                       const share = shareOf(yearShares, t.name, effectiveView);
                       if (!share) return <span className="text-black">—</span>;
