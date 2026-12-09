@@ -134,6 +134,7 @@ import type {
   SaveDraftRequest, SaveDraftResponse,
   SetEventHiddenRequest, SetEventHiddenResponse,
   EditGameRequest, EditGameResponse,
+  RenameTeamRequest, RenameTeamResponse, GameEdit,
   SessionTransport,
   SubmitRequest, SubmitResponse,
   TeamYearSummary,
@@ -143,12 +144,15 @@ import type {
 import {
   SessionError, isDevelopmentLevel, SESSION_TOKEN_PATTERN, isRoomSeed, newSessionToken,
   normalizeRecoveryCode, eventStatusOf, mayCreateTeam,
+  teamNameProblem, teamNameTaken, sameTeamName, teamDisplayName,
 } from '../contract';
 import { Faults } from '../faults';
 import { mayStoreShares, roomSharesFor, shownShares } from '../marketShares';
 import type { CoverageLine } from '../../types/simulation';
 import { applyGameEdit, GameEditError, startingEdits, startingLevelsByYear } from '../../utils/gameEdits';
-import { marketLevelOf, marketYearForAdvance, requestedMarketLevel, validMarketLockInput } from '../market';
+import {
+  MARKET_NEW_SCALE_CURRENT, marketLevelOf, marketScaleOf, marketVersionOf, marketYearForAdvance, requestedMarketLevel, requestedMarketModel, requestedMarketVersion, storedMarketModelOf, validMarketLockInput,
+} from '../market';
 import {
   CREATE_SK, LOBBY_PK, LOBBY_SK, PIN_SK, RESULT_PREFIX, ROOM_HEADER_SK,
   attemptSk, createPk, decisionPrefix, decisionSk, draftSk, handoffSk, lobbyEventPath, nameSk, pinPk,
@@ -463,19 +467,22 @@ export class DynamoSessionTransport implements SessionTransport {
         fetched.decisions.set(item.teamId, held);
       }
       resultItems.push(...await this.queryPrefix(pk, resultPrefix(teamId)));
-      // ⚠ EVERY TEAM'S RESULT FOR THE YEAR THE STANDINGS SHOW, AND ONLY THAT
-      // YEAR (the Market Survey tab; keys.ts READ, point 4). The table shows the
-      // latest known year alone — the year just played, currentYear - 1, as the
-      // host's — so one item per team is fetched by key, not every team's
-      // history: a read that grows with the teams, not the teams x the years.
-      // They reach the view only through buildStandings, which keeps the host's
-      // table's figures and drops the rest — decisions above all.
+      // ⚠ EVERY TEAM'S RESULTS FOR EVERY YEAR UP TO THE ONE THE STANDINGS
+      // SHOW (the Market Survey tab; keys.ts READ, point 4). The table opens on
+      // the latest known year — the year just played, currentYear - 1, as the
+      // host's — and its year selector shows any year from 0 to it
+      // (pr/market-survey-order), so the read is the host's own R# query: it
+      // grows with the teams x the years. They reach the view only through
+      // buildStandings, which keeps the host's table's figures and drops the
+      // rest — decisions above all.
       const shown = standingsYear(header.currentYear);
       fetched.standings = new Map();
       if (shown !== null) {
-        const keys = Object.keys(header.roster ?? {}).map(id => ({ pk, sk: resultSk(id, shown) }));
-        for (const item of await this.getItems(keys) as unknown as YearItem[]) {
-          fetched.standings.set(item.teamId, { [String(item.year)]: JSON.parse(item.body) as TeamYearSummary });
+        for (const item of await this.queryPrefix(pk, RESULT_PREFIX)) {
+          if (item.year > shown) continue;
+          const held = fetched.standings.get(item.teamId) ?? {};
+          held[String(item.year)] = JSON.parse(item.body) as TeamYearSummary;
+          fetched.standings.set(item.teamId, held);
         }
       }
     }
@@ -547,9 +554,9 @@ export class DynamoSessionTransport implements SessionTransport {
         throw new SessionError('INVALID_REQUEST', 'A room needs a valid host token.');
       }
       requireString(req.seed, 'seed');
-      // The seed is the scenario: "1" to "20" and nothing else (ROOM_SEEDS).
+      // The seed is the scenario: "1" to "20", or the named "21" and "22", and nothing else (ROOM_SEEDS).
       if (!isRoomSeed(req.seed)) {
-        throw new SessionError('INVALID_REQUEST', 'The seed must be a scenario from 1 to 20.');
+        throw new SessionError('INVALID_REQUEST', 'The seed must be a scenario from 1 to 22 (1 to 20, or 21 Staff Retreat, 22 Test Seed).');
       }
       requireString(req.eventName, 'eventName');
       // Optional: a client older than this handler sends none (the event name stands in).
@@ -593,6 +600,13 @@ export class DynamoSessionTransport implements SessionTransport {
       // Market competition: absent reads 'off' (the form always sends the host's choice).
       const market = requestedMarketLevel(req.market);
       if (market === null) throw new SessionError('INVALID_REQUEST', 'market must be off, low, medium or high.');
+      // Market version: absent reads 'current'; only 'new' is stored (an older room, without it, reads 'current').
+      const marketVersion = requestedMarketVersion(req.marketVersion);
+      if (marketVersion === null) throw new SessionError('INVALID_REQUEST', 'marketVersion: every new room plays the New market; omit it or send "new".');
+      // Market model (pr/residual-market): absent reads 'standard'; only 'residual' is stored, and only with the market on.
+      const marketModel = requestedMarketModel(req.marketModel);
+      if (marketModel === null) throw new SessionError('INVALID_REQUEST', 'marketModel must be standard or residual.');
+      if (marketModel === 'residual' && market === 'off') throw new SessionError('INVALID_REQUEST', 'marketModel: the Residual market needs market competition on.');
       if (!Array.isArray(req.shocks)) throw new SessionError('INVALID_REQUEST', 'shocks must be a list.');
       const shocks = req.shocks.map(s => ({
         shockId: requireString(s?.shockId, 'shockId'),
@@ -640,6 +654,8 @@ export class DynamoSessionTransport implements SessionTransport {
           seed: req.seed,
           eventName: req.eventName,
           ...(poolName ? { poolName } : {}),
+          // Each team names its own pool at join (RoomView.teamPoolNames).
+          teamPoolNames: true,
           yearCount: req.yearCount,
           startingYear: req.startingYear,
           expectedTeams: req.expectedTeams,
@@ -648,6 +664,13 @@ export class DynamoSessionTransport implements SessionTransport {
           developmentLevels: roomDevLevels,
           ...(startByYear ? { developmentLevelsByYear: startByYear, editHistory: startingEdits(startByYear, 'Host', now) } : {}),
           ...(market !== 'off' ? { market } : {}),
+          ...(marketVersion === 'new' ? { marketVersion } : {}),
+          // The New version's level table it was created on (pr/market-level-rescale); a room from before has none.
+          ...(marketVersion === 'new' && MARKET_NEW_SCALE_CURRENT === 2 ? { marketScale: 2 as const } : {}),
+          // The market model it was created on (pr/residual-market): only Residual market is stored.
+          ...(marketModel === 'residual' ? { marketModel } : {}),
+          // Every room from the decision reset on (RoomView.decisionReset).
+          decisionReset: true,
           currentYear: 1,
           shocks,
           // ⚠ A ROOM OPENS EMPTY. Teams are created by JOINING.
@@ -769,7 +792,15 @@ export class DynamoSessionTransport implements SessionTransport {
         // exactly as it did before a PIN could ever reach this method.
         const found = resolvedTeamId
           ? (header.roster?.[resolvedTeamId] ? ([resolvedTeamId, header.roster[resolvedTeamId]] as const) : null)
-          : Object.entries(header.roster ?? {}).find(([, t]) => t.name === name) ?? null;
+          // ⚠ THE EXACT NAME FIRST, THEN THE SAME NAME IN ANY CASE OR A RENAMED
+          // DISPLAY NAME (wip/team-chosen-names), as localTransport. A creating
+          // join that loses to another taking the same name in another case is
+          // safe: the roster write below is conditioned on the team counter, so
+          // the loser re-reads, finds the winner here and answers TEAM_TAKEN.
+          : Object.entries(header.roster ?? {}).find(([, t]) => t.name === name)
+            ?? Object.entries(header.roster ?? {}).find(([, t]) => sameTeamName(t.name, name!)
+              || (t.displayName !== undefined && sameTeamName(t.displayName, name!)))
+            ?? null;
         const [teamId, team] = found ?? [null, null];
         const pk = roomPk(code);
 
@@ -829,7 +860,7 @@ export class DynamoSessionTransport implements SessionTransport {
             // field existed.
             return { teamToken: req.token, teamName: team.name, lines: [...team.lines], pin: team.pin, role: 'player' as const, rejoined: true, room: view.room };
           }
-          throw new SessionError('TEAM_TAKEN', `A team called ${team.name} is already in this room.`);
+          throw new SessionError('TEAM_TAKEN', `A team called ${teamDisplayName(team)} is already in this room.`);
         }
 
         // ---- a player creating its team -----------------------------------
@@ -854,6 +885,10 @@ export class DynamoSessionTransport implements SessionTransport {
         // was checked once when the host created the room. A stale client still
         // sending `lines` is ignored rather than refused, as the contract asks.
         const lines = [...(header.lines ?? LINE_ORDER)];
+        // ⚠ THE POOL NAME RULES (teamNameProblem): 3 to 30 characters, on
+        // CREATING a team only; uniqueness in any case was settled above.
+        const nameProblem = teamNameProblem(name as string);
+        if (nameProblem) throw new SessionError('INVALID_REQUEST', nameProblem);
         if (req.token) await this.assertTokenFree(header, req.token);
         const token = req.token ?? newSessionToken();
         const h = hashToken(token);
@@ -1065,7 +1100,8 @@ export class DynamoSessionTransport implements SessionTransport {
         // ⚠ A DEFENSIVE CROSS-CHECK, NOT THE NORMAL PATH — see contract.ts.
         // The real `/claim/<code>/<handoffToken>` link carries no teamName at
         // all; this only matters for a caller that supplied one anyway.
-        if (req.teamName !== undefined && req.teamName.trim() !== entry.name) {
+        if (req.teamName !== undefined && !sameTeamName(req.teamName, entry.name)
+          && !(entry.displayName !== undefined && sameTeamName(req.teamName, entry.displayName))) {
           throw new SessionError('BAD_RECOVERY_CODE', 'That hand-off link does not match the team named.');
         }
         teamId = item.teamId;
@@ -1080,10 +1116,13 @@ export class DynamoSessionTransport implements SessionTransport {
         // recovery-code attempt for the very same team.
       } else {
         const name = requireString(req.teamName, 'teamName').trim();
-        // Exact, case-sensitive match — the same lookup join() uses for a
-        // name-based join. A looser rule here only for reclaim would let two
-        // names distinct under join collide under reclaim.
-        const found = Object.entries(header.roster ?? {}).find(([, t]) => t.name === name);
+        // THE SAME LOOKUP join() USES (wip/team-chosen-names): the joined name
+        // exactly, else in any case or as the host renamed it. A different rule
+        // here than at join would let two names distinct under one collide
+        // under the other.
+        const found = Object.entries(header.roster ?? {}).find(([, t]) => t.name === name)
+          ?? Object.entries(header.roster ?? {}).find(([, t]) => sameTeamName(t.name, name)
+            || (t.displayName !== undefined && sameTeamName(t.displayName, name)));
         if (!found) throw new SessionError('TEAM_NOT_FOUND', `${name} is not a team in this room.`);
         [teamId, team] = found;
 
@@ -1401,11 +1440,23 @@ export class DynamoSessionTransport implements SessionTransport {
           sets.push('roster.#tid.posted.#y = :true');
           names['#y'] = String(y);
           values[':true'] = true;
+          // THE NEXT ROUND'S START (SubmitRequest.market with a result, no lock),
+          // in a room with the reset and the market on, while that round is the
+          // room's current one: kept on this result item, and read by the advance
+          // past the round if the team does not lock it (advanceExtras).
+          let roundStart: MarketLockInput | undefined;
+          if (req.decisions === undefined && req.market !== undefined && header.decisionReset
+            && marketLevelOf(header.market) !== 'off' && y + 1 === header.currentYear) {
+            const v = validMarketLockInput(req.market, header.lines ?? LINE_ORDER);
+            if (!v) throw new SessionError('INVALID_REQUEST', 'A round-start market input needs its rates and book.');
+            roundStart = v;
+          }
           items.push({ Put: {
             TableName: this.db.table,
             Item: {
               pk, sk: resultSk(teamId, y), teamId, year: y,
               body: JSON.stringify(req.result), expiresAtSec: header.expiresAtSec,
+              ...(roundStart ? { roundStartMarket: JSON.stringify(roundStart) } : {}),
             },
           } });
         }
@@ -1806,6 +1857,83 @@ export class DynamoSessionTransport implements SessionTransport {
     });
   }
 
+  renameTeam(req: RenameTeamRequest): Promise<RenameTeamResponse> {
+    return this.call(async () => {
+      const code = requireString(req.code, 'code');
+      const target = requireString(req.teamName, 'teamName').trim();
+      const newName = requireString(req.newName, 'newName').trim();
+      const h = hashToken(req.token);
+      // ⚠ READ, DECIDE, THEN WRITE CONDITIONED ON THE ROOM'S rev, as editGame —
+      // and CLAIM THE NEW NAME'S NAME# ITEM in the same transaction, the claim a
+      // creating join takes, so a team joining under that exact name at the same
+      // moment cannot also have it. The old display name's claim is released.
+      let lastFailure: SessionError | null = null;
+      for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+        const header = await this.getHeader(code);
+        if (header.hostTokenHash !== h) throw new SessionError('NOT_HOST', 'Only the host may rename a team.');
+        const roster = Object.entries(header.roster ?? {});
+        const found = roster.find(([, t]) => t.name === target)
+          ?? roster.find(([, t]) => sameTeamName(t.name, target) || (t.displayName !== undefined && sameTeamName(t.displayName, target)));
+        if (!found) throw new SessionError('TEAM_NOT_FOUND', `${target} is not a team in this room.`);
+        const [teamId, team] = found;
+        const problem = teamNameProblem(newName);
+        if (problem) throw new SessionError('INVALID_REQUEST', problem);
+        const shown = teamDisplayName(team);
+        if (newName === shown) {
+          const view = await this.viewFor(header, 'host', null);
+          return { room: view.room };
+        }
+        if (teamNameTaken(roster.map(([, t]) => t), newName, team)) {
+          throw new SessionError('TEAM_TAKEN', `A team called ${newName} is already in this room.`);
+        }
+        const { byTeam } = rosterNumbers(header);
+        const edit: GameEdit = {
+          at: Date.now(), by: 'Host', yearNumber: Math.min(header.currentYear, header.yearCount),
+          kind: 'team-renamed', teamNumber: byTeam.get(teamId) ?? team.teamNumber ?? 0, fromName: shown, toName: newName,
+        };
+        const pk = roomPk(code);
+        const backToJoined = newName === team.name;
+        const items: TransactItem[] = [
+          { Update: {
+            TableName: this.db.table,
+            Key: { pk, sk: ROOM_HEADER_SK },
+            UpdateExpression: (backToJoined ? 'REMOVE roster.#tid.displayName ' : 'SET roster.#tid.displayName = :n ')
+              + (backToJoined ? 'SET ' : ', ') + 'editHistory = :hist, updatedAt = :now ADD rev :one',
+            ConditionExpression: 'attribute_exists(sk) AND hostTokenHash = :h AND rev = :rev',
+            ExpressionAttributeNames: { '#tid': teamId },
+            ExpressionAttributeValues: {
+              ...(backToJoined ? {} : { ':n': newName }),
+              ':hist': [...(header.editHistory ?? []), edit],
+              ':now': Date.now(), ':one': 1, ':h': h, ':rev': header.rev,
+            },
+          } },
+        ];
+        // The new name's claim (none needed going back to the joined name, whose claim the team holds).
+        if (!backToJoined) {
+          items.push({ Put: {
+            TableName: this.db.table,
+            Item: { pk, sk: nameSk(newName), teamId, expiresAtSec: header.expiresAtSec },
+            ConditionExpression: 'attribute_not_exists(sk)',
+          } });
+        }
+        // The old display name's claim, freed (never the joined name's).
+        if (team.displayName !== undefined && team.displayName !== team.name) {
+          items.push({ Delete: { TableName: this.db.table, Key: { pk, sk: nameSk(team.displayName) } } });
+        }
+        const tx = await this.transact(items);
+        if (!tx.ok) {
+          if (tx.failed.includes(1)) throw new SessionError('TEAM_TAKEN', `A team called ${newName} is already in this room.`);
+          lastFailure = new SessionError('TRANSPORT_FAILURE', 'The room changed while the team was being renamed.', true);
+          continue;
+        }
+        const fresh = await this.getHeader(code);
+        const view = await this.viewFor(fresh, 'host', null);
+        return { room: view.room, edit };
+      }
+      throw lastFailure ?? new SessionError('TRANSPORT_FAILURE', 'The room kept changing under this rename.', true);
+    });
+  }
+
   advance(req: AdvanceRequest): Promise<AdvanceResponse> {
     return this.call(async () => {
       const code = requireString(req.code, 'code');
@@ -1916,21 +2044,41 @@ export class DynamoSessionTransport implements SessionTransport {
       }
       return entry.lockedYear !== null && entry.lockedYear <= y ? entry.lockedYear : null;
     };
-    const wanted = roster.filter(([, e]) => e.joined).map(([teamId, e]) => ({ teamId, e, year: latestYear(e) }));
+    // ⚠ THE DECISION RESET (RoomView.decisionReset): only a lock OF THIS YEAR
+    // counts as a lock; a team without one counts at the round-start input its
+    // client posted on its year-before result item (`reset`), or is `missing`.
+    // A room from before the reset keeps its latest lock at or before the year.
+    const reset = header.decisionReset === true;
+    const wanted = roster.filter(([, e]) => e.joined).map(([teamId, e]) => {
+      const year = latestYear(e);
+      return { teamId, e, year: reset ? (year === y ? y : null) : year };
+    });
     const got = await this.getItems(wanted.filter(w => w.year !== null).map(w => ({ pk, sk: decisionSk(w.teamId, w.year!) })));
     const inputOf = new Map<string, MarketLockInput>();
     for (const it of got as Array<{ teamId?: string; market?: string }>) {
       if (it.teamId && it.market) inputOf.set(it.teamId, JSON.parse(it.market) as MarketLockInput);
+    }
+    const startOf = new Map<string, MarketLockInput>();
+    if (reset) {
+      const unlocked = wanted.filter(w => !inputOf.has(w.teamId));
+      const starts = await this.getItems(unlocked.map(w => ({ pk, sk: resultSk(w.teamId, y - 1) })));
+      for (const it of starts as Array<{ teamId?: string; roundStartMarket?: string }>) {
+        if (it.teamId && it.roundStartMarket) startOf.set(it.teamId, JSON.parse(it.roundStartMarket) as MarketLockInput);
+      }
     }
     const prevItem = y > 1 ? (await this.db.doc.send(new GetCommand({
       TableName: this.db.table, Key: { pk, sk: marketYearSk(y - 1) }, ConsistentRead: true,
     }))).Item as { body?: string } | undefined : undefined;
     const { byTeam } = rosterNumbers(header);
     const stored = marketYearForAdvance({
-      code: header.code, seed: header.seed, level, lines: header.lines ?? LINE_ORDER, year: y,
+      code: header.code, seed: header.seed, level, version: marketVersionOf(header.marketVersion),
+      scale: marketScaleOf(header.marketScale),
+      model: storedMarketModelOf(header.marketModel),
+      lines: header.lines ?? LINE_ORDER, year: y,
       roster: wanted.map(w => ({
         name: w.e.name, teamNumber: byTeam.get(w.teamId) ?? w.e.teamNumber ?? 0,
-        latest: w.year !== null && inputOf.has(w.teamId) ? { year: w.year, input: inputOf.get(w.teamId)! } : undefined,
+        latest: w.year !== null && inputOf.has(w.teamId) ? { year: w.year, input: inputOf.get(w.teamId)! }
+          : startOf.has(w.teamId) ? { year: y, input: startOf.get(w.teamId)!, reset: true } : undefined,
       })),
       previous: prevItem?.body ? JSON.parse(prevItem.body) as StoredMarketYear : undefined,
     });

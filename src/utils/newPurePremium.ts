@@ -63,13 +63,14 @@
 import {
   PRICING_WINDOW_YEARS_NEW, PRICING_DATA_LAG_YEARS,
   ALAE_OF_LOSS_COST, PRICING_ALAE_LOAD, ULAE_OF_LOSS_COST,
-  FREQUENCY_TREND_PER_YEAR, SEVERITY_TREND_PER_YEAR, EXPOSURE_GROWTH_PER_YEAR,
+  FREQUENCY_TREND_PER_YEAR, EXPOSURE_GROWTH_PER_YEAR,
   CATASTROPHE_LOAD, CATASTROPHE_LOAD_STEADY_YEAR, SHOCKS_OUT_OF_EXPERIENCE,
   RESERVE_INFLATION_PER_YEAR, RESERVE_INFLATION_PRICED_YEARS,
 } from '../data/pricingParameters';
 import { LINE_PAYOUT_PATTERN } from '../data/defaultAssumptions';
 import { unpaidShare } from './payoutPattern';
 import { bookedCostLevel } from './ordinaryLoss';
+import { severityTrendPerYear } from './marketModel';
 import { PAID_DEVELOPMENT_PATTERN } from '../data/paidDevelopmentPatterns';
 import { expectedLossBreakdown } from './shockExpectation';
 import { getMemberExposure } from './lineHelpers';
@@ -209,7 +210,8 @@ export interface NewPurePremiumBasis {
  * is measuring the divergence and not the rate.
  */
 export function lossCostTrendPerYear(line: CoverageLine): number {
-  return (1 + FREQUENCY_TREND_PER_YEAR[line]) * (1 + SEVERITY_TREND_PER_YEAR[line])
+  // The model's per-unit trend (utils/marketModel): SEVERITY_TREND_PER_YEAR in Standard.
+  return (1 + FREQUENCY_TREND_PER_YEAR[line]) * (1 + severityTrendPerYear(line))
     / (1 + EXPOSURE_GROWTH_PER_YEAR);
 }
 

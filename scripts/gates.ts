@@ -205,7 +205,7 @@ const FAST: string[] = [
                                      //         expected over ten years; four controls
   'exposure-scale-check',            //   4s   one exposure multiplier per line on the whole market, a 30% book, and
                                      //         about $30M of year-1 premium at Expected; three controls
-  'scenarios-check',                 //   5s   the twenty scenarios: setup offers 1-20, the handler refuses others, one
+  'scenarios-check',                 //   5s   the twenty scenarios: setup offers 1-20 and the named 21-22, the handler refuses others, one
                                      //         fixed seed solo and hosted, the design targets, every opening the
                                      //         seed's from the starting capital at Expected, the pre-game's experience
                                      //         at true cost and return on its own streams; seventeen controls
@@ -302,9 +302,15 @@ const FAST: string[] = [
                                      //        recovery on every claim size, each year's price by the
                                      //        workbook's method at the T claims' own growth factor
   'market-step-check',               //  ~47s  pr/market-competition: what a room at each level stores, recomputed independently from the posted rates (every field, four years, three lines); stale, unlocked and missing teams; the rules (appetite, cheapest, the wide taper's shares and its 20% limit, the same mix, books add up); a supply-short line; the brief's numbers; the engine plays the stored result — controls including today's cutoff and best-first quality (pr/market-l1)
+  'market-new-version-check',        //  ~60s  pr/market-new-version: the brief's New values as literals — the rescaled levels (scale 2) and the original table older rooms keep (scale 1, an older High room recomputed on it; pr/market-level-rescale) — (k, average leaver, cap, fade, bucket power; fixed admin 50% +3%/yr) and Current's untouched; a New room at each level stored with version 'new', every field of every year recomputed from the brief by a second implementation, the members a team takes in at 0.95 (pr/market-new-intake, -095); the fixed admin per world, year and line against a twin game without the version (the charge unchanged); a team with no market result and a market-Off New room byte-identical to Current — controls on Current's values, buckets, cap and fade, a changed k, the fixed admin (25%) with no trend, this year's base, no fixed part and 50%, inherited intake quality back, intake at 1.00, and a stored intake at 0.85
+  'residual-market-check',           //  ~50s  pr/residual-market: the Residual market model's values as literals (exposure trend 3/3/4%, loss trend 2.9/6.85/2.9%, RM 1.10, second exit above 7.5% at 40 capped 25%; Standard the default); the per-unit trend in every reader under each model with no cache crossing them; a Residual market room at Medium and High on real games (a Large Member Withdrawal included) — every field of every stored year and the RM recomputed by a second implementation, the second exit, unplaced leavers staying, the RM's conservation and its withdrawn inflow, the engine's grown books, the pre-game deflated behind the 2026 book; a Standard room stores none of it — controls on no trend, the supply back, the exit at 5% and k 30, the RM at 1.00, version C's unplaced leavers, the engine without the trend, the trend read as Standard's, the pre-game undeflated and k 30 in the table
   'clf-stretch-check',               //  ~4s   wip/clf-stretch: each line's funding table is its BaselineCV table stretched about 1.0 to the brief's 95% stop (WC 1.30, GL and Property 1.25), Expected 1.0, the slider, required capital and a played year read it — three controls
-  'carry-decisions-check',           //  ~13s  wip/carry-decisions: single player and Test player carry every decision into the next year (carryDecisions; App.tsx's commitYear), the first year on the defaults — each with a control
+  'decision-reset-check',            //  ~3s   pr/decision-reset: every decision resets at the start of each new round (resetDecisionSet; App.tsx's commitYear; hosted decisionsForYear), the first year on the opening defaults; restated from carry-decisions-check — each with a control
+  'cover-price-factor-check',        //  ~6s   wip/cover-price-double: every cover's price x2.0 in every year, the prior board's pre-game included (per-occurrence and aggregate, every option and line), a played solo game charged 2 x the factor-1 run with identical recoveries, and the opening surplus lower by the pre-game's cover cost with the year-1 premium unmoved — each with a control
+  'property-rate-display-check',     //  ~5s   wip/property-rate-per-100k: every Property rate shown — Rate Indication (and its build), the Decisions page's new-rate panel, the Annual Statement's Current Rate (screen, PDF text and Excel cell), the Market Survey and Teams tab — reads the engine's per-$100 rate x 1,000, WC's and GL's unscaled, each with its unit; control: expected at x 1, every section fails
   'large-claims-from-events-check',  //  ~14s  wip/large-claims-from-events: large claims only from T-shock events (their map level, range x growth, one per line per firing), none with no schedule; the brief's ranges, odds and 2027 cover table; covers and likelihoods in every game — each with a control
+  'event-development-step-check',    //  ~12s  pr/legislation-step: Legislation Change's one High GL claim (no surge) and WC Reform's WC surge, in the event year only; +2 points of development on the line from the event year to the end of the game, undecayed, credited to the firing; steps on a line add to a 3-point cap; the step's dollars on λ's base through the engine; unpriced — each with a control
+  'event-news-coverage-check',       //  ~2s   pr/shock-events-display: every one of the twelve events reaches the banner and the news by year in its year (Investment Loss and Member Withdrawal included), a regional one names where its claim lands, Social Inflation's lasting notes in its later years and no other's, WC alone gets an event's news exactly when it touches WC, one player name per key, the host's '#n Name', the Year Walkthrough's rows — each with a control
   'shock-effects-check',             //  ~5s   wip/shocks: the A and T draws, the matrix, the T
                                      //         covers' recoveries and prices, the Investment Loss by
                                      //         asset class — each with a control. (Replaces
@@ -338,11 +344,22 @@ const FAST: string[] = [
                                      //         on one), the Excel file is the template cell for cell less
                                      //         "Profit and Contigency", borders included, the operating ratio by hand on
                                      //         scenario 1 WC 2027 — each with a failing control
+  'admin-split-check',               //  47s   pr/admin-fixed-variable-split: a New-version room's statements (every team, as-of
+                                     //         year and scope) split General Admin Expense into Fixed / Variable / Total and carry
+                                     //         the note; Fixed + Variable = Total in every column; Fixed is 0.25 × year-1 admin ×
+                                     //         1.03^(y−1) and ties to what the engine booked; every other figure unchanged; Current
+                                     //         and market-Off New rooms keep the single line; the Excel file and PDF carry it —
+                                     //         controls on a Variable off by $1,000, 50%, no trend, the split in Current, no note,
+                                     //         the Total read as Variable
   'annual-statement-pdf-check',      //  15s   the Annual Statement PDF read back with pdf.js on six games:
                                      //         every sheet in the workbook's order from its own page,
                                      //         headers and page numbers, every row and figure the
                                      //         statement's, negatives red — each with a failing control
+  'pool-share-average-check',        //   1s   a hosted team's pool market share is the average of its
+                                     //         line shares, worked out and read back, every reader
+                                     //         agreeing — premium share put back is a failing control
   'statement-decisions-check',       //   4s   the Annual Statement's Decisions section is the recorded
+  'statement-underwriting-history-check', //   6s   pr/statement-history-underwriting: every history column of the Annual Statement's Underwriting shows the prior board's figures (growth by New Members, renewals at 100%, its rates) in every mode, at the opening and after — a pool with Property line by line — with controls
                                      //         decisions, every scope and year, history years included —
                                      //         three failing controls
   'pregame-surplus-flow-check',      //   2s   the pre-game's surplus moves only by income, assessments
@@ -844,7 +861,17 @@ const DORMANT_KNOWN_RED: Record<string, { code: number; why: string }> = {
       + 'calibration: SATISFACTION\'s boundaries were solved at the median of default play under the OLD '
       + 'rate, and default play has moved. ⚠ NOT RE-SOLVED HERE ON PURPOSE. The loss engine changes the '
       + 'loss side of every one of these readings, so solving the boundaries against today\'s play means '
-      + 'solving them twice. DEFERRED: awaiting recalibration after the loss engine, with SOLVE=1.',
+      + 'solving them twice. DEFERRED: awaiting recalibration after the loss engine, with SOLVE=1. '
+      + '⚠ RE-MEASURED ON aws cb0ac7e AND f817793, IDENTICAL (pr/member-satisfaction-check-fix): it read 10 reds, two of them a TEST '
+      + 'DEFECT, now fixed — section 6\'s one-stop arm was the literal 0.65, "one stop from where the game ships '
+      + '(Expected)", and the game has shipped at 65% since pr/pregame-65, so the arm played the baseline and read '
+      + 'a 0.000 footprint (the anchor limb and enrolment luck failed on a decision never taken). Derived from '
+      + 'PLAY_DEFAULTS now (70%): footprint -0.080, anchor 2.1:1, both green. The 8 left are this entry\'s '
+      + 'calibration: drift at defaults WC 3yr -1.604, 5yr -2.591; GL 3yr -1.583, 5yr -2.072, 10yr -3.304; '
+      + 'Property 3yr -0.205, 5yr -1.669 (WC and Property 10yr ACCEPTED), and the convex form\'s decision share '
+      + '(a typical year\'s gap, 14.15pp, now past the 7.89pp crossover). The surplus band no longer saturates. '
+      + 'NOT the 65% default either: with the baseline at Expected the drift reads the same (WC 3yr -1.620, GL '
+      + '3yr -1.711, Property 3yr -0.262), so section 3 is left as it is.',
   },
 };
 

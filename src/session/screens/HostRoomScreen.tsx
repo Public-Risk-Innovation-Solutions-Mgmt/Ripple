@@ -20,9 +20,11 @@ import { CheckCircle2, Circle, Clock, Copy, Eye, EyeOff, KeyRound, Loader2 } fro
 import { sessionTransport, isSessionError, type SessionError } from '../index';
 import { loadActive, loadHeld, rememberHostToken, saveActive } from '../client/identity';
 import { useRoom } from '../client/useRoom';
-import { eventStatusOf, teamLabel } from '../contract';
+import { eventStatusOf, teamDisplayName, teamLabel } from '../contract';
 import { EditGamePanel } from '../../components/EditGamePanel';
 import type { YearSettings } from '../../utils/gameEdits';
+import { MARKET_MODEL_OFFERED } from '../../data/pricingParameters';
+import { scenarioName } from '../../utils/scenarios';
 
 interface Props {
   code: string;
@@ -168,7 +170,7 @@ export default function HostRoomScreen({ code }: Props) {
                 {code}
               </p>
               <p className="mt-1 text-sm text-slate-500">
-                {room?.eventName} · seed <span className="font-mono">{room?.seed}</span> · {room?.yearCount} years
+                {room?.eventName} · scenario <span data-testid="host-room-scenario" className="font-mono">{room ? scenarioName(room.seed) : ''}</span> · {room?.yearCount} years
               </p>
             </div>
             <div className="text-right">
@@ -331,75 +333,75 @@ export default function HostRoomScreen({ code }: Props) {
               sticky header included); min-w keeps the table at its natural
               width so narrow screens scroll it horizontally instead. */}
           <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
-            <thead>
-              <tr className="whitespace-nowrap text-left text-xs uppercase tracking-wide text-black">
-                <th className="px-5 py-2 font-medium">Team number</th>
-                <th className="px-5 py-2 font-medium">Team</th>
-                <th className="px-5 py-2 font-medium">Lines</th>
-                <th className="px-5 py-2 font-medium">Joined</th>
-                <th className="px-5 py-2 font-medium">Locked</th>
-                <th className="px-5 py-2 font-medium">Reported</th>
-              </tr>
-            </thead>
-            <tbody data-testid="team-table">
-              {teams.length === 0 && (
-                <tr>
-                  <td colSpan={6} data-testid="no-teams-yet" className="px-5 py-6 text-center text-sm text-black">
-                    Waiting for teams to join at /join/{code}. Each names itself and picks its own lines.
-                    {expectedTeams !== null && ` Expecting ${expectedTeams}.`}
-                  </td>
+            <table className="w-full min-w-[640px] text-sm">
+              <thead>
+                <tr className="whitespace-nowrap text-left text-xs uppercase tracking-wide text-black">
+                  <th className="px-5 py-2 font-medium">Team number</th>
+                  <th className="px-5 py-2 font-medium">Team</th>
+                  <th className="px-5 py-2 font-medium">Lines</th>
+                  <th className="px-5 py-2 font-medium">Joined</th>
+                  <th className="px-5 py-2 font-medium">Locked</th>
+                  <th className="px-5 py-2 font-medium">Reported</th>
                 </tr>
-              )}
-              {teams.map(t => (
-                <tr key={t.name} data-testid={`team-row-${t.name}`} className="border-t border-slate-50">
-                  <td data-testid={`setup-number-${t.name}`} className="whitespace-nowrap px-5 py-2.5 text-black">Team {t.teamNumber}</td>
-                  <td className="px-5 py-2.5 text-slate-700">{t.name}</td>
-                  {/* ⚠ THE HOST IS NOW READING A TABLE OF DIFFERENT GAMES, not
-                      of seats at one. Two teams' numbers are not comparable
-                      unless this column matches, so it sits beside the name
-                      rather than behind a hover. */}
-                  <td className="px-5 py-2.5">
-                    <span data-testid={`lines-${t.name}`} className="font-mono text-xs text-black">
-                      {t.lines.join(' + ')}
-                    </span>
-                  </td>
-                  <td className="px-5 py-2.5">
-                    {t.joined
-                      ? <span data-testid={`joined-${t.name}`} className="flex items-center gap-1.5 text-emerald-600"><CheckCircle2 size={14} /> in</span>
-                      : <span className="flex items-center gap-1.5 text-black"><Circle size={14} /> waiting</span>}
-                  </td>
-                  <td className="px-5 py-2.5">
-                    {t.locked
-                      ? <span data-testid={`locked-${t.name}`} className="flex items-center gap-1.5 text-emerald-600">
-                          <CheckCircle2 size={14} /> locked
-                          {/* ⚠ INSTANTLY REVERSIBLE, NO CONFIRM STEP — unlike
-                              the lock itself, which other teams and the
-                              host's own advance decision rely on. The team
-                              locking again is the only "undo" an undo needs. */}
-                          <button
-                            type="button"
-                            data-testid={`undo-lock-${t.name}`}
-                            disabled={undoingTeam === t.name}
-                            onClick={() => void handleUndoLock(t.name)}
-                            className="ml-1 text-xs font-medium text-brand-600 disabled:opacity-50"
-                          >
-                            {undoingTeam === t.name ? 'Unlocking…' : 'Unlock'}
-                          </button>
-                        </span>
-                      : <span className="flex items-center gap-1.5 text-black"><Circle size={14} /> open</span>}
-                  </td>
-                  <td className="px-5 py-2.5">
-                    {t.resultYear !== null
-                      ? <span data-testid={`reported-${t.name}`} className="flex items-center gap-1.5 text-black">
-                          <CheckCircle2 size={14} className="text-emerald-600" /> year {t.resultYear}
-                        </span>
-                      : <span className="flex items-center gap-1.5 text-black"><Circle size={14} /> —</span>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody data-testid="team-table">
+                {teams.length === 0 && (
+                  <tr>
+                    <td colSpan={6} data-testid="no-teams-yet" className="px-5 py-6 text-center text-sm text-black">
+                      Waiting for teams to join at /join/{code}. Each names itself and picks its own lines.
+                      {expectedTeams !== null && ` Expecting ${expectedTeams}.`}
+                    </td>
+                  </tr>
+                )}
+                {teams.map(t => (
+                  <tr key={t.name} data-testid={`team-row-${t.name}`} className="border-t border-slate-50">
+                    <td data-testid={`setup-number-${t.name}`} className="whitespace-nowrap px-5 py-2.5 text-black">Team {t.teamNumber}</td>
+                    <td data-testid={`setup-name-${t.name}`} className="px-5 py-2.5 text-slate-700">{teamDisplayName(t)}</td>
+                    {/* ⚠ THE HOST IS NOW READING A TABLE OF DIFFERENT GAMES, not
+                        of seats at one. Two teams' numbers are not comparable
+                        unless this column matches, so it sits beside the name
+                        rather than behind a hover. */}
+                    <td className="px-5 py-2.5">
+                      <span data-testid={`lines-${t.name}`} className="font-mono text-xs text-black">
+                        {t.lines.join(' + ')}
+                      </span>
+                    </td>
+                    <td className="px-5 py-2.5">
+                      {t.joined
+                        ? <span data-testid={`joined-${t.name}`} className="flex items-center gap-1.5 text-emerald-600"><CheckCircle2 size={14} /> in</span>
+                        : <span className="flex items-center gap-1.5 text-black"><Circle size={14} /> waiting</span>}
+                    </td>
+                    <td className="px-5 py-2.5">
+                      {t.locked
+                        ? <span data-testid={`locked-${t.name}`} className="flex items-center gap-1.5 text-emerald-600">
+                            <CheckCircle2 size={14} /> locked
+                            {/* ⚠ INSTANTLY REVERSIBLE, NO CONFIRM STEP — unlike
+                                the lock itself, which other teams and the
+                                host's own advance decision rely on. The team
+                                locking again is the only "undo" an undo needs. */}
+                            <button
+                              type="button"
+                              data-testid={`undo-lock-${t.name}`}
+                              disabled={undoingTeam === t.name}
+                              onClick={() => void handleUndoLock(t.name)}
+                              className="ml-1 text-xs font-medium text-brand-600 disabled:opacity-50"
+                            >
+                              {undoingTeam === t.name ? 'Unlocking…' : 'Unlock'}
+                            </button>
+                          </span>
+                        : <span className="flex items-center gap-1.5 text-black"><Circle size={14} /> open</span>}
+                    </td>
+                    <td className="px-5 py-2.5">
+                      {t.resultYear !== null
+                        ? <span data-testid={`reported-${t.name}`} className="flex items-center gap-1.5 text-black">
+                            <CheckCircle2 size={14} className="text-emerald-600" /> year {t.resultYear}
+                          </span>
+                        : <span className="flex items-center gap-1.5 text-black"><Circle size={14} /> —</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
 
@@ -434,14 +436,38 @@ export default function HostRoomScreen({ code }: Props) {
                       ? 'No teams have joined yet.'
                       : 'Every team that has joined is locked in.'
                     : <>Waiting on <span data-testid="outstanding" className="font-medium text-slate-700">{outstanding.map(teamLabel).join(', ')}</span>.
-                      {' '}<span data-testid="outstanding-note">If you advance now, a team that has not locked plays its last locked decisions
-                      {(room?.market ?? 'off') !== 'off' ? ', and the market counts it at its last locked rate' : ''}
-                      {' '}(one that never locked plays the defaults{(room?.market ?? 'off') !== 'off' ? ' and stays out of the market' : ''}).</span></>}
+                      {' '}<span data-testid="outstanding-note">{room?.decisionReset
+                        // THE DECISION RESET: an unlocked team plays the round's starting
+                        // values (decisionDefaults roundStartDecisions), never its last lock.
+                        ? <>If you advance now, a team that has not locked plays the reset decisions: funding at Expected,
+                          no reinsurance cover, 0% New Members, Non-Renewal and risk control, no dividend or assessment,
+                          and the default asset mix
+                          {(room.market ?? 'off') !== 'off' ? ', and the market counts it at the rate they give' : ''}.</>
+                        // A room from before the reset still carries the last lock.
+                        : <>If you advance now, a team that has not locked plays its last locked decisions
+                          {(room?.market ?? 'off') !== 'off' ? ', and the market counts it at its last locked rate' : ''}
+                          {' '}(one that never locked plays the defaults{(room?.market ?? 'off') !== 'off' ? ' and stays out of the market' : ''}).</>}</span></>}
                 </p>
                 {(room?.market ?? 'off') !== 'off' && (
                   <p data-testid="market-level-note" className="mb-3 text-xs text-slate-500">
                     Market competition: <span className="font-medium text-slate-700">{room!.market![0].toUpperCase() + room!.market!.slice(1)}</span>.
                     Advancing moves members between teams on the rates they locked.
+                    {/* pr/hide-market-explanation: the fixed-admin note ("25% of each team's admin is fixed at its year-1
+                        dollars…") is no longer shown here, as on room setup. */}
+                    {/* pr/market-level-rescale: a New room created before the levels were rescaled keeps its own. */}
+                    {room!.marketVersion === 'new' && room!.marketScale !== 2 && (
+                      <span data-testid="market-scale-note"> This room plays the market levels it was created with, from before the levels were rescaled.</span>
+                    )}
+                    {/* pr/residual-market: the room's market model, set when it was created — said while the model is
+                        offered (MARKET_MODEL_OFFERED), and always in a room created on the Residual market. */}
+                    {(MARKET_MODEL_OFFERED || room!.marketModel === 'residual') && <span data-testid="market-model-note">{' '}Market model: <span className="font-medium text-slate-700">{room!.marketModel === 'residual' ? 'Residual market' : 'Standard'}</span>.
+                      {room!.marketModel === 'residual'
+                        ? ' No members arrive from outside; every book grows from its own members, and dropped members and those leaving a team priced well above the room\'s average go to a hidden residual market.'
+                        : ''}</span>}
+                    {/* pr/market-new-only: New is the only market for new rooms; an older Current room says so. */}
+                    {room!.marketVersion !== 'new' && (
+                      <span data-testid="market-current-note"> This room plays the older Current market, as it was created.</span>
+                    )}
                   </p>
                 )}
                 <button
@@ -469,6 +495,7 @@ export default function HostRoomScreen({ code }: Props) {
               settings={{ developmentLevels: room.developmentLevels ?? {}, developmentLevelsByYear: room.developmentLevelsByYear, shocks: room.shocks }}
               lockedTeams={teams.filter(t => t.locked).map(teamLabel)}
               history={room.editHistory ?? []}
+              historyNote={`Market competition: ${(room.market ?? 'off')[0].toUpperCase() + (room.market ?? 'off').slice(1)}${room.marketVersion === 'new' || (room.market ?? 'off') === 'off' ? '' : ' · the older Current market'}${(room.market ?? 'off') === 'off' || !(MARKET_MODEL_OFFERED || room.marketModel === 'residual') ? '' : ` · Market model: ${room.marketModel === 'residual' ? 'Residual market' : 'Standard'}`} (set when the room was created).`}
               onApply={async (years: Record<string, YearSettings>) => {
                 try {
                   await sessionTransport().editGame({ code, token: hostToken, years });

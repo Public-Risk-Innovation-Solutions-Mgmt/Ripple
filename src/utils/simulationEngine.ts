@@ -1,8 +1,10 @@
 // Core simulation engine for Risk Pool Simulation v1
 // Premium formula: Premium = Exposure($M) × Rate_per_$100_payroll × 10,000
 
+import { marketModelOf, withMarketModel } from './marketModel';
 import { alaeRatioFor } from './alaeRatio';
 import { adminOverrunFor } from './adminOverrun';
+import { fixedAdminDollars } from './fixedAdmin';
 import type { Claim, DrawnCatastrophe, GameState, Occurrence, PoolState, DecisionSet, LinePoolState, LineDecisionSet, ResultSet, LineResultSet, ReserveCohort, ReserveDevelopmentRow, Member, MemberLossResult, NewLossEngineRecord, AttritionalCoverRecord, MemberLossHistory, MembershipHistory, CoverageLine, GameInstance, AssetAllocation, MarketLineInput } from '../types/simulation';
 import type { ShockFiring, ShockRecord } from '../types/shocks';
 
@@ -12,7 +14,6 @@ import type { ShockFiring, ShockRecord } from '../types/shocks';
 // player sees names the same event whichever engine produced it. The
 // effects list is empty: the A / T / R of the catalogue are not today's
 // effect kinds, and the description says what they are instead.
-const POOL_WIDE_EVENTS = ['Economic Inflation', 'Investment Loss', 'Member Withdrawal'];
 function newEngineFirings(year: ShockYear, line: CoverageLine): ShockFiring[] | undefined {
   const out: ShockFiring[] = [];
   for (const { firing } of year.inForce) {
@@ -30,7 +31,7 @@ function newEngineFirings(year: ShockYear, line: CoverageLine): ShockFiring[] | 
       ...(firing.region ? { region: firing.region } : {}),
       band: def.band,
       horizon: def.horizon,
-      description: `${catalogueDisplayName(e.name)}, from the R model's catalogue${firing.region ? `, in ${firing.region}` : ''}. `
+      description: `${recordCatalogueName(e.name)}, from the R model's catalogue${firing.region ? `, in ${firing.region}` : ''}. `
         + (detail || `Acts on the whole pool.`),
       yearFired: firing.firedYear,
       linesAffected: [...lines],
@@ -158,7 +159,7 @@ import { simulateMarketReturns, blendInvestmentReturn, preGameMarketReturns } fr
 import { cohortCloseBelow, conditionalPaydown, cumulativePaid, unpaidShare } from './payoutPattern';
 import { effectiveRiskControlIncentivePct, newStackAsLineRateQuote, quoteNewRateStack, type NewStackQuote } from './linePricing';
 import { riskControlCutFor, type RiskControlYear } from './riskControl';
-import { AGGREGATE_STOP, FLAT_PRE_GAME, PRE_GAME_INVESTMENT_RETURN, MEMBER_LEVEL, newLossEngineRuns, NEW_RATE_STACK, RISK_CONTROL, POOL_LIMIT_PER_OCCURRENCE, PRIOR_DEVELOPMENT_DEFAULTS, RESERVE_INFLATION_PER_YEAR, ADVERSE_DEVELOPMENT, type DevelopmentLevel } from '../data/pricingParameters';
+import { AGGREGATE_STOP, FLAT_PRE_GAME, PRE_GAME_INVESTMENT_RETURN, MEMBER_LEVEL, newLossEngineRuns, NEW_RATE_STACK, RISK_CONTROL, POOL_LIMIT_PER_OCCURRENCE, PRIOR_DEVELOPMENT_DEFAULTS, RESERVE_INFLATION_PER_YEAR, ADVERSE_DEVELOPMENT, MARKET_NEW_FIXED_ADMIN, type DevelopmentLevel } from '../data/pricingParameters';
 import { adverseDevelopmentRate, developmentLevelOf } from './adverseDevelopment';
 import { stopQuote, stopRecovery, stopTerms, type StopTerms } from './aggregateStop';
 import { aSurgeOf, aggregateCoverRecovery, attritionalLoss } from './aggregateCover';
@@ -170,7 +171,7 @@ import {
   type OrdinaryLossYear,
 } from './ordinaryLoss';
 import { marketSeedOf } from './bookUnits';
-import { applyMarketShock, drawLargeLosses, firingKey, firingRecordKey, shockRecordKeys, shockSeedOf, gameShocksOn, resolveShockYear, shockTimingOf, withdrawForShock, LINES as NLE_LINES, eventLines, SHOCK_EVENT_LABELS, catalogueDisplayName, type LargeLossDraw, type LineShockYear, type ShockYear } from './shockLosses';
+import { applyMarketShock, drawLargeLosses, firingKey, firingRecordKey, shockRecordKeys, shockSeedOf, gameShocksOn, resolveShockYear, shockTimingOf, withdrawForShock, LINES as NLE_LINES, eventLines, SHOCK_EVENT_LABELS, POOL_WIDE_EVENTS, recordCatalogueName, type LargeLossDraw, type LineShockYear, type ShockYear } from './shockLosses';
 import { laeForYear, laeShares, lossExpenseReserve } from './lossExpense';
 import { expectedLossBreakdown, newEngineCatCapital } from './shockExpectation';
 import { combineSplitRows, splitCohorts, splitTotals } from './reserveSplit';
@@ -636,6 +637,12 @@ interface LineYearContext {
    * without the market, and the book moves exactly as before. bookUnderwriting.ts.
    */
   market?: MarketLineInput;
+  /**
+   * A NEW-VERSION MARKET ROOM (setup.marketVersion === 'new'): every year that
+   * carries a market result books part of the line's admin fixed (25%)
+   * (MARKET_NEW_FIXED_ADMIN). False everywhere else, and admin books as before.
+   */
+  fixedAdmin?: boolean;
   /**
    * THE HOST'S DEVELOPMENT % FOR THIS LINE — signed, positive is adverse.
    * Resolved once in processYear from the setup, falling back per line to
@@ -1630,7 +1637,7 @@ export function processLineYear(
     ? (newStack !== null ? newStack.reinsuranceCost
       // The option's price at the growth factor its T claims are drawn at below (wip/reinsurance-layers).
       : placementPrice(line as TowerLine, placedForCost,
-        shockCostFactor(line, yearNumber, estimatedExposure, lineState.shockCostBaseExposure)))
+        shockCostFactor(line, yearNumber, estimatedExposure, lineState.shockCostBaseExposure), yearNumber))
     : struck
     ? struck.quote.reinsRatePer100 * activeExposure * 10_000
     : towerQuote.premium + (aggregateQuote?.premium ?? 0);
@@ -1759,7 +1766,20 @@ export function processLineYear(
   // ⚠ THE ADMIN BOOKED RUNS OVER THE ADMIN PRICED by the year's drawn share
   // (ADMIN_OVERRUN_RANGE, adminOverrun.ts): adminExpense stays what the rate
   // charged; operatingExpense — what the result books — carries the overrun.
-  const operatingExpense = adminExpense * (1 + adminOverrunFor(marketSeedOf(instance), yearNumber, line));
+  // ⚠ FIXED ADMIN, NEW-VERSION MARKET ROOMS ONLY (pr/market-new-version;
+  // MARKET_NEW_FIXED_ADMIN): the admin booked is `share` × the line's year-1
+  // admin dollars grown `trend` a year, plus (1 − share) × this year's admin as
+  // a share of premium; the overrun then applies as before. A book lost to price
+  // leaves its fixed part behind. The member charge (adminExpense, the rate) is
+  // unchanged. Only in a year with a market result: Current rooms, the market
+  // Off, a team outside the year's step, single player and Test player all book
+  // adminExpense exactly as before.
+  const fixedAdminBase = ctx.fixedAdmin && yearNumber >= 1
+    ? (yearNumber === 1 ? adminExpense : lineState.fixedAdminBase) : undefined;
+  const adminBooked = ctx.fixedAdmin && ctx.market !== undefined && yearNumber >= 1
+    ? fixedAdminDollars(fixedAdminBase ?? adminExpense, yearNumber) + (1 - MARKET_NEW_FIXED_ADMIN.share) * adminExpense
+    : adminExpense;
+  const operatingExpense = adminBooked * (1 + adminOverrunFor(marketSeedOf(instance), yearNumber, line));
   // ⚠ THE PROGRAM'S COST JOINS THE EXISTING RISK-CONTROL EXPENSE LINE RATHER
   // THAN OPENING A NEW ONE. riskControlInvestment already flows into BOTH
   // underwritingIncome and newCash, and is already reported, exported and
@@ -3384,6 +3404,8 @@ export function processLineYear(
     ...(bookMovement ? { bookExposure: bookMovement.after } : {}),
     // Year 1's quoted exposure, carried unchanged (wip/shocks; utils/shockCost).
     ...(lineState.shockCostBaseExposure !== undefined ? { shockCostBaseExposure: lineState.shockCostBaseExposure } : {}),
+    // The fixed admin's base: year 1's admin, carried (New-version market rooms only).
+    ...(fixedAdminBase !== undefined ? { fixedAdminBase } : {}),
 
     netUnpaidReserve: endingNetReserve,
     // Carried forward so NEXT year can compare each indication against its own
@@ -3479,7 +3501,7 @@ export interface ProcessYearResult {
 // any line that ends negative without a loan produces a loanOffer for the
 // player to resolve. When no line is deficient and no loan is outstanding, all
 // of the loan logic is inert — a healthy WC-only game is byte-identical to v3.
-export function processYear(
+function processYearImpl(
   gameState: GameState,
   rawDecisions: DecisionSet,
   /**
@@ -3599,8 +3621,9 @@ export function processYear(
   // own stream ('pregame_invest') from the game's seed.
   // ⚠ AND SINCE PRE_GAME_MARKET_DRAWS, A SIMULATED PRE-GAME YEAR'S MARKET IS
   // THE AVERAGE OF TEN DRAWS, each on its own stream ('pregame_invest_<k>').
-  // The pre-game's portfolio is cash and bonds only
-  // (preGameAllocation, set on its decisions). Played years are untouched.
+  // The pre-game's portfolio is the prior board's 20/75/5 (preGameAllocation,
+  // set on its decisions); each class earns its own ten-draw average, equities
+  // included. Played years are untouched.
   const flatPreGame = overrides?.flatPreGame ?? FLAT_PRE_GAME.enabled;
   const preGameMarket = overrides?.preGameMarket ?? (FLAT_PRE_GAME.enabled ? 'flat' : 'drawn');
   const drawnMarket = yearNumber > 0
@@ -3700,6 +3723,7 @@ export function processYear(
       freezeMembership: overrides?.freezeMembership === true,
       flatPreGame,
       market: yearNumber >= 1 ? gameState.setup.marketByYear?.[String(yearNumber)]?.[line] : undefined,
+      ...(gameState.setup.marketVersion === 'new' ? { fixedAdmin: true } : {}),
       struckRate: overrides?.struckRates?.[line],
       // ⚠ A LINE ABSENT FROM THE RECORD TAKES ITS DEFAULT, NOT ZERO. A host who
       // edited WC and left GL alone meant GL's default; an old room record,
@@ -6061,4 +6085,12 @@ export function ibnerUnwindWeight(horizon: number, step: number): number {
   // Sum of rho^0..rho^(H-1), the normaliser that makes the weights total 1.
   const denom = rho === 1 ? horizon : (1 - Math.pow(rho, horizon)) / (1 - rho);
   return Math.pow(rho, step - 1) / denom;
+}
+
+/**
+ * processYear under the game's own market model (pr/residual-market; utils/marketModel): a Residual market room's
+ * game trends its losses and grows its books at its own rates, whatever ran before it in this process.
+ */
+export function processYear(...args: Parameters<typeof processYearImpl>): ReturnType<typeof processYearImpl> {
+  return withMarketModel(marketModelOf(args[0]), () => processYearImpl(...args));
 }

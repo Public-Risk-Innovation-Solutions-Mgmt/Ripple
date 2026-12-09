@@ -1230,7 +1230,263 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 //   "Rate per $100 (member charge rate)" with a working line; the stage and year
 //   codes follow. No figure moves here: the guard's games never move their
 //   books, so struck and billed are the same book.
-const BASELINE = path.join(__dirname, '../../baselines/SOLO_EXPORT_GUARD_v130.json');
+// v131: LEGISLATION CHANGE AND WORKERS COMP LEGISLATION REDESIGNED
+// (pr/legislation-step). Captured with --write after the control: aws
+// f74aa88 against v130, all 48 byte-identical. Diffed as TEXT (GUARD_TEXT_DIR
+// on both sides): 24 of the 48 files move, and only these rows:
+//   THE SAVE KEY, v52 -> v53: the Version row, on all 24 Results files. On the
+//   12 WC-solo and PR-solo files it is the only change.
+//   THE GL EXPECTATION (Legislation Change's GL claim priced in place of its
+//   surge — see VALUE_IDENTITY v97): on the 12 files that write GL (GL-solo and
+//   tri), Pure Premium, Expected Losses and Expected Losses net of
+//   reinsurance, on the GL and pool rows, every year, up 0.03–0.90% (net of
+//   reinsurance least: the cover takes much of the claim).
+// No row is added or removed; no realised figure moves (none of the guard's
+// games fires either event).
+// v132: THE ANNUAL STATEMENT'S MARKET SURVEY SECTION (pr/statement-market-
+// survey, from aws ee29d9f). aws ee29d9f reproduces v131 here 48 of 48 first.
+// 24 of 48 keys move — every statement workbook, def and sqz — each text-diffed
+// against the control (GUARD_TEXT_DIR both sides), and the 24 Results
+// workbooks are byte-identical: on each sheet, between the template's last row
+// and the Decisions section, the Market Survey section — a blank, its title
+// ("Market Survey — Pool" or the line's name) with the year it shows ("Results
+// for 2030"), a blank, its nine heads, the guard's single-player pool as its one
+// row ("—, G, 1st, 1.53, WC $4.62 (+7.3%), 20.4%, 104.8%, $26.98M, —" on a
+// WC-only pool), and the tab's note — 13 rows a sheet with the pool's rate lines
+// joined; the sheet's border digest gains the section's lined rows, and the
+// sheet is a column wider (J). Every statement row and every Decisions row
+// reads as before, the Decisions section starting below the new one. No value
+// moves (VALUE_IDENTITY holds).
+// v133: ONE PLAYER NAME PER EVENT IN THE YEAR WALKTHROUGH (pr/shock-events-
+// display, from aws a509c23b). aws a509c23b reproduces v132 here 48 of 48 first.
+// 6 of 48 keys move — the Results workbooks of MAMC6EA4 (def and sqz; WC, GL and
+// three lines), the one seed here whose schedule fires a Recession in a year
+// they export. Text-diffed against the control (GUARD_TEXT_DIR both sides): on
+// the Year Walkthrough sheet alone, "Recession" reads "Economic Recession" (the
+// player name the news and the statements use), and the walk codes that hash
+// those rows' text move with it — Year, Draws and Losses codes. With the name
+// and the codes normalised all 48 are identical to the control; every figure
+// reads as before. The statement workbooks are byte-identical. No value moved.
+// v134 (v133 is taken by pr/shock-events-display, open, not merged): THE ASSET
+// MIX 20/75/5 EVERYWHERE (pr/asset-mix-20-75-5). aws a509c23b reproduces v132
+// here 48 of 48 first. All 48 keys move. Text-diffed against the control
+// (GUARD_TEXT_DIR both sides): no row is added or removed, and every moved row
+// is one of these:
+//   THE ALLOCATION: the Decisions section's Asset Allocation (Cash 20% / Bonds
+//     75% / Equities 5%, every year including the prior year: the board's mix
+//     is the history's now), the statement's Cash / Bonds / Equities rows, and
+//     the Year Walkthrough's Asset mix and Mix rows ("20/75/5 → 20% × …").
+//   THE INVESTMENT CHAIN (see VALUE_IDENTITY v98): Investment Return Rate,
+//     Investment Income, Invested Assets, Beginning / Ending Investments, Total
+//     Assets, Net Income, Beginning Surplus, Surplus from Income, Ending
+//     Surplus, Excess Available Surplus, Excess Capital Ratio; on the
+//     statements Investment Income, Net Operating Income, Operating Ratio,
+//     Invested, Net Worth, Earned Surplus, Premium to Surplus and Reserve to
+//     Surplus; and the Walkthrough's Investment income, Surplus, Capital and
+//     Dividends rows (surplus available is the opening surplus). The
+//     statement's "Paid in Capital" moves too: it reads the beginning surplus
+//     of the earliest pre-game year in the statement's window, which the
+//     history's own income moves — not STARTING_CAPITAL.
+//   THE CODES: the Walkthrough's Decisions code and every "Depends on your
+//     decisions" code on a row whose inputs include the allocation.
+//   THE SAVE KEY, v53 -> v54: the Version row on the Results workbooks.
+// No premium, rate, loss, reserve or exposure row moves.
+// v135: "RIPPLE SCORE" RENAMED "RIPPLE RANKING" (wip/ripple-ranking), on aws
+// eb46264, which reproduces v134 here 48 of 48. Word-diffed (both sides' text,
+// GUARD_TEXT_DIR), the 24 `stmt|...` files move and nothing else — 168 rows,
+// each the control's row with "Ripple Score" -> "Ripple Ranking" and "the
+// full score" -> "the full ranking", exactly: the Market Survey section's
+// column head and its footnote. The 24 Results files and every figure match.
+// v136: ONE PLAYER NAME PER EVENT, REDONE ON AWS 7a10537d (pr/shock-events-
+// display merged with aws: #99, #100, #101; v133 above was the same change on
+// a509c23b and is retired with it). aws 7a10537d reproduces v135 here 48 of 48
+// first. 6 of 48 keys move, the same 6 as v133: MAMC6EA4's Results workbooks
+// (def and sqz; WC, GL and three lines), the one seed here whose schedule fires
+// a Recession in a year they export. Text-diffed against the control
+// (GUARD_TEXT_DIR both sides): no row added or removed; 524 rows move, 320 of
+// them the Year Walkthrough's "Recession" read as "Economic Recession" and 204
+// only a walk code that hashes those rows' text (Year, Draws, Losses codes).
+// With the name and the codes normalised all 48 are identical to the control;
+// every figure reads as before. The statement workbooks are byte-identical.
+// The players-are-not-told-durations wording (the news, and the since-removed Events so far) is
+// in no export, so it moves nothing here.
+// v137: NO REGION IN THE "EVENTS THIS YEAR" ROW (pr/event-wording, on aws
+// 0c1894ab, which reproduces v136 here 48 of 48 first). 4 of 48 keys move:
+// MAMC6EA4's Results workbooks with Property in them (def and sqz; Property
+// alone and three lines), whose schedule fires a Wildfire. Text-diffed against
+// the control (GUARD_TEXT_DIR both sides): 16 rows move, every one the
+// "Events This Year" row, each the control's with " — South region" removed
+// ("Wildfire — South region: 1.0 claims, $35,407,757" -> "Wildfire: 1.0
+// claims, $35,407,757"), and nothing else. No figure, no code, no other row.
+// The statement workbooks are byte-identical.
+// v138: THE SAVE KEY v54 -> v55 (pr/market-new-version), on aws 9f12c55, which
+// reproduces v137 here 48 of 48. Text-diffed (GUARD_TEXT_DIR both sides): the
+// 24 Results workbooks move and nothing else — 48 rows, each file's Version
+// row ("riskpool_gamestate_v54" -> "riskpool_gamestate_v55") in its shown and
+// its raw text; with the key normalised all 48 are identical to the control.
+// The statement workbooks are byte-identical. The market version is hosted
+// only; no single-player figure moves.
+// v139: THE SAVE KEY v55 -> v56 (pr/market-new-intake), on aws 89d5cec, which
+// reproduces v138 here 48 of 48. Text-diffed (GUARD_TEXT_DIR both sides): the
+// 24 Results workbooks move and nothing else — 48 rows, each file's Version
+// row ("riskpool_gamestate_v55" -> "riskpool_gamestate_v56") in its shown and
+// its raw text; with the key normalised all 48 are identical to the control.
+// The statement workbooks are byte-identical. Intake at average quality is
+// New-version market rooms only; no single-player figure moves.
+// v140: THE SAVE KEY v56 -> v57 (pr/market-new-intake-095), on aws daf8bdc,
+// which reproduces v139 here 48 of 48. Text-diffed (GUARD_TEXT_DIR both sides):
+// the 24 Results workbooks move and nothing else — 48 rows, each file's
+// Version row ("riskpool_gamestate_v56" -> "riskpool_gamestate_v57") in its
+// shown and its raw text; with the key normalised all 48 are identical to the
+// control. The statement workbooks are byte-identical. Intake at 0.95 is
+// New-version market rooms only; no single-player figure moves.
+// v142: NAMED SCENARIOS AND SLOT 20'S NEW SEED (pr/named-scenarios, from aws
+// 7af0fc6; numbered past every export and render baseline on any branch —
+// v141 is the highest). The control: aws 7af0fc6 reproduced v140 on all 48
+// keys. 24 of 48 move, and only in one line: the Version row (save key v57 ->
+// v58). Text-diffed against 7af0fc6's own text (GUARD_TEXT_DIR): 48 lines
+// differ, every one the Version row. The guard's games play harness ids, no
+// scenario, so neither the named scenarios nor slot 20's seed reach them.
+// v143: THE SAVE KEY v58 -> v59 (pr/market-fixed-admin-25), on aws 1fae189,
+// which reproduces v142 here 48 of 48. Text-diffed (GUARD_TEXT_DIR both sides):
+// the 24 Results workbooks move and nothing else — 48 rows, each file's
+// Version row ("riskpool_gamestate_v58" -> "riskpool_gamestate_v59") in its
+// shown and its raw text; with the key normalised all 48 are identical to the
+// control. The statement workbooks are byte-identical. The fixed admin at 25%
+// is New-version market rooms only; no single-player figure moves.
+// v144: THE SAVE KEY v59 -> v61 (pr/market-level-rescale; v60 is left for the
+// adverse-development ranges branch), on aws a7f4131, which reproduces v143 here
+// 48 of 48. Text-diffed (GUARD_TEXT_DIR both sides): the 24 Results workbooks
+// move and nothing else — 48 rows, each file's Version row
+// ("riskpool_gamestate_v59" -> "riskpool_gamestate_v61") in its shown and its
+// raw text; with the key normalised all 48 are identical to the control. The
+// statement workbooks are byte-identical. The rescaled levels are New-version
+// market rooms only; no single-player figure moves.
+// v145: THE ADVERSE DEVELOPMENT RANGES NARROWED (pr/development-ranges,
+// merged with aws bdf0ac1; numbered past every export and render baseline on
+// any branch). The control: aws bdf0ac1 reproduced v144 on all 48 keys. 24 of
+// 48 move — the 24 Results workbooks, both arms — and only in one line: the
+// Version row (save key v61 -> v62). Text-diffed against bdf0ac1's own text
+// (GUARD_TEXT_DIR): 48 lines differ, every one the Version row; with the key
+// normalised all 48 files are identical to the control. The guard's games are
+// single player, which plays with adverse development Off, so no figure moves.
+// v147: THE PAID-IN CAPITAL IS ROUND (pr/round-paid-in-capital; numbered past
+// every export and render baseline on any branch, v146). The control: aws
+// 61fcf79 reproduced v145 on all 48 keys. All 48 move. Text-diffed against
+// 61fcf79's own text (GUARD_TEXT_DIR): 7,886 of 148,242 lines, every one on
+// the surplus side — Invested Assets, Investment Income, Net Income, Beginning
+// and Ending Investments, Total Assets, Beginning Surplus, Surplus from
+// Income, Ending Surplus, Excess Available Surplus, Excess Capital Ratio (60
+// each); on the statements Investment Income, Net Operating Income, Assets,
+// Invested, Net Worth, Paid in Capital, Earned Surplus (42 each), Reserve to
+// Surplus (40), Premium to Surplus (38) and Operating Ratio (24); the Decisions
+// index's surplus column (42); the Year Walkthrough sheet's surplus-side steps
+// (6,686: Surplus 2,460, Investment income 1,500, Capital 1,406, Dividends and
+// assessments 1,020, and the Year code 300, which hashes the year's figures —
+// no premium, rate or loss step moves); Excess Capital Status (7, a band crossed, e.g. Adequate ->
+// Strong on WC); Ending Cash and Uninvested (5, a few hundred dollars in a
+// late year); and the Version row (24, save key v62 -> v63). No premium, rate,
+// loss or reserve row moves; no row is added or removed.
+// v149: THE SAVE KEY v63 -> v64 (pr/decision-reset: every decision resets at the
+// start of each round, year 1 included; v148 is aws's render baseline), on aws
+// e885e77, which reproduces v147 here 48 of 48. Text-diffed (GUARD_TEXT_DIR both
+// sides): the 24 Results workbooks move and nothing else — 48 rows, each file's
+// Version row ("riskpool_gamestate_v63" -> "riskpool_gamestate_v64") in its shown
+// and its raw text. The 24 statement workbooks are byte-identical. Every arm
+// sets every decision every year (defaultDecisionSet), so the reset moves no
+// figure here.
+// v150: COVER COSTS TWICE ITS TABLE PRICE IN EVERY YEAR, THE PRIOR BOARD'S
+// HISTORY INCLUDED (wip/cover-price-double; COVER_PRICE_FACTOR x2.0; save key
+// v64 -> v65), on aws cb0ac7e, which reproduces v149 here 48 of 48. All 48 move.
+// Attributed exactly, text-diffed (GUARD_TEXT_DIR on every side): with
+// COVER_PRICE_FACTOR.factor set to 1 at run time this branch's 48 files match the
+// control's but for the 24 Results files' Version row (48 rows, shown and raw,
+// riskpool_gamestate_v64 -> v65) — so every other move, 32,086 rows, is the price
+// of cover. Results (30,316): Reinsurance Cost each year exactly twice (first
+// file's GL 2026 $975,522 -> $1,951,044), the Gross Premium & Admin Expense and
+// its rate per $100 it is added to (GL 2026 $5.41 -> $5.57), the expected and
+// actual loss, expense and combined ratios on that premium, Investment Income and
+// Return Rate, Net Income, cash, investments, assets, surplus and excess capital
+// (120 rows each, the rate 72, the return rate 60) — Beginning Surplus in 2026
+// too (GL $18,026,634 -> $18,002,808), the prior board's history having paid the
+// doubled price; on the Year Walkthrough sheet the steps Pricing (3,480 of 47,040),
+// Premium billed (5,880), Reinsurance (2,040, its price line), Investment income
+// (3,000), Dividends and assessments (2,040), Surplus (7,384), Capital (2,760) and
+// the Year code (600) that hashes them. Statements (1,770): Written Premium (196),
+// with the prior years' column's reinsurance exactly twice (first file's $2,763K
+// -> $5,526K), Current Rate and its change (72 each), the loss, combined and
+// operating ratios, investment and operating income, assets, net worth, paid-in
+// and earned surplus, premium and reserve to surplus, and the index's rate
+// labels (GL $7.45 -> $7.65). NO LOSS, RESERVE, RECOVERY, DEVELOPMENT, LAE,
+// EXPOSURE, MEMBER OR DECISION ROW MOVES (Losses, Reserves by accident year,
+// Development on older years, Draws, Book movement and Decisions on the
+// walkthrough: 0 of each). No file or row added or removed.
+// v151: THE SAVE KEY v65 -> v66 (pr/market-new-only), on aws f817793, which
+// reproduces v150 here 48 of 48. Text-diffed (GUARD_TEXT_DIR both sides): the 24
+// Results workbooks move and nothing else — 48 rows, each file's Version row
+// ("riskpool_gamestate_v65" -> "riskpool_gamestate_v66") in its shown and its raw
+// text; with the key normalised all 48 are identical to the control. The
+// statement workbooks are byte-identical. New-only is hosted room creation; no
+// single-player or Test player figure moves.
+// v155: THE MARKET SURVEY SECTION LOSES ITS TEAM NUMBER COLUMN
+// (pr/market-survey-order, from aws 6e602f8; numbered past every export and
+// render baseline on any branch — v153 and v154 are pr/statement-history-
+// underwriting's). The control: aws 6e602f8 reproduced v151 on all 48 keys.
+// 24 of 48 move — the 24 Annual Statement workbooks, both arms; the 24
+// Results workbooks are byte-identical. Text-diffed against 6e602f8's own text
+// (GUARD_TEXT_DIR), every changed line is one of three:
+//   THE SECTION'S HEADER (84 lines, one per sheet): "Team number,Team,…" now
+//     "Team,…", the rest of the row unchanged.
+//   THE SECTION'S ROW (84): single player's one row lost its first cell, "—"
+//     (the number it never had); every other cell unchanged.
+//   THE BORDERS (42 per-sheet border records): the header's and the row's
+//     column-J cells (rows 160–161) are gone, the section now B to I; no
+//     border added or restyled.
+//   And every line of those sheets ends one empty cell shorter: the section
+//   was the sheet's widest, so the sheet narrows from J to I.
+// With trailing empty cells stripped, no other line differs. The row order is
+// unchanged here: single player has one row.
+// v157: THE MIXED POOL'S UNDERWRITING BY LINE (pr/statement-history-underwriting,
+// recaptured on top of aws 10bc419 — #121 and #122 — and numbered past aws's
+// v155; it replaces this branch's earlier v153, never on aws). The control: aws
+// 10bc419 reproduces v155 here 48 of 48. Text-diffed (GUARD_TEXT_DIR both
+// sides): 6 of 48 move, the statement workbooks of the three-line games
+// (stmt-{def,sqz}-{6KA6WGLJ,MAMC6EA4,ZZTEST99}-tri), and in each only the Pool
+// sheet, in its shown and its raw text alike:
+//   THE SEVEN UNDERWRITING ROWS (Written Exposures, Change from Prior, New
+//     Business, Renewal Business, Retained %, Current Rate, % Change Over
+//     Prior), every figure "—", are gone; in their place one block per line,
+//     headed Workers' Compensation / General Liability / Property, carrying that
+//     line's history and played years (30 rows, none "—").
+//   THE BORDER MAP: unchanged above the block (row 59); one box per line's
+//     block; every cell below it shifted down 23 rows and otherwise unchanged (0
+//     mismatches after the shift), the sheet still B to I as #122 left it.
+// No other line differs; the other 42 workbooks are byte-identical.
+// v159: PROPERTY'S RATE PER $100,000 OF TIV (wip/property-rate-per-100k, on
+// aws 51addc7). Display only. The control: aws 51addc7 reproduces v157 here 48
+// of 48. Text-diffed (GUARD_TEXT_DIR both sides, shown, raw and borders): the
+// 24 Results workbooks are byte-identical; the 24 statement workbooks move, and
+// every moved line is one of:
+//   PROPERTY'S CURRENT RATE (36 rows: the Property sheet's and the mixed Pool's
+//     Property row, shown and raw) — relabelled "Current Rate per $100,000 of
+//     TIV", each figure the engine's per-$100 rate x 1,000 (format #,##0.00).
+//     Its % Change Over Prior is worked from the engine's rate, so it is
+//     byte-identical.
+//   THE MARKET SURVEY SECTION — on the Property sheet the Rate head reads "Rate
+//     (per $100,000 of TIV)" and the rate cell "$408.54 per $100,000 of TIV
+//     (+6.9%)"; on every Pool sheet each line's rate names its unit ("WC $4.79
+//     per $100 (+3.2%)", "Property $408.54 per $100,000 of TIV (+6.9%)"). That
+//     is why the one-line WC and GL games move: their Pool sheet's survey row.
+// No border, no other label and no other figure moves; no row added or removed.
+// v161: THE SAVE KEY v66 -> v67 (pr/residual-market; numbered past every export
+// and render baseline on any branch — v159 / v160 are aws's). The control: aws
+// fc2e23f reproduces v159 here 48 of 48. Text-diffed (GUARD_TEXT_DIR both sides):
+// the 24 Results workbooks move and nothing else — 48 lines, each file's Version
+// row ("riskpool_gamestate_v66" -> "riskpool_gamestate_v67") in its shown and its
+// raw text; with the key normalised all 48 are identical to the control. The
+// statement workbooks are byte-identical. The market model is a hosted room
+// option: no single-player or Test player figure moves.
+const BASELINE = path.join(__dirname, '../../baselines/SOLO_EXPORT_GUARD_v161.json');
 
 const sha = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
 

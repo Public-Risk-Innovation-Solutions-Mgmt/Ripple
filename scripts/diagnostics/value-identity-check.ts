@@ -1584,7 +1584,123 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // expectedCombinedRatio leaves 1 because it funds at 65%, not Expected: all
 // intended. No exposure, claim count or ground-up claim moves, and no field is
 // added or removed.
-const BASELINE = path.join(__dirname, '../../baselines/VALUE_IDENTITY_v96.json');
+// v97: LEGISLATION CHANGE AND WORKERS COMP LEGISLATION REDESIGNED
+// (pr/legislation-step; GAME_SHOCK_MAP, EVENT_DEVELOPMENT_STEP). Captured with
+// --write after the control: aws f74aa88 against v96 HOLDS. Diffed field by
+// field against v96 — 420 of 39,600 move, every one an EXPECTED cost on GL:
+//   THE GL EXPECTATION (the game's map read by shockExpectation): Legislation
+//   Change's GL surge (A Mid) leaves it and its $7–40M GL claim (T High)
+//   enters, at the event's odds. On the 12 instances that write GL (GL-solo
+//   and tri, three ids, both arms), every year: GL expectedLoss,
+//   clfAdjustedExpectedLoss and lossPurePremiumPer100 +0.89–0.90%; GL
+//   expectedReinsuranceRecovery +46–50% (the claim reaches the per-claim
+//   cover, the surge did not); the pool rows the same fields, +0.29–0.90% and
+//   +16–50% (diluted by WC and Property in tri).
+//   NOTHING ELSE: no WC or Property field (WC Reform kept its surge, and its R
+//   was never in the expectation), no realised loss, development, reserve,
+//   rate or surplus — none of the harness's games fires either event. No
+//   field is added or removed.
+// v98: THE ASSET MIX 20/75/5 EVERYWHERE (pr/asset-mix-20-75-5;
+// PRIOR_BOARD.assetAllocation, ASSET_ALLOCATION_DEFAULT). Captured with --write
+// after the control: aws a509c23b against v97 HOLDS. Diffed field by field
+// against v97 — 5,403 of 39,600 move, in 19 fields, every one the investment
+// chain, on every line and the pool, both arms, Y1–Y5:
+//   THE RETURN: investmentReturnRate (300) −1.50 to +0.20 points in Y1 and
+//     −1.43 to +1.43 points after — 20/75/5 against 10/80/10 on the same
+//     market draw (less equity, more cash); investmentIncome (300) with it,
+//     −$3.3M to +$3.7M a line-year.
+//   THE OPENING: the history's own income moves at 20/75/5 against 11/89, so
+//     Y1's beginingSurplus and beginningInvestments (60 each) move −$0.90M to
+//     +$0.99M, and so investedAssets, beginning/endingInvestments and
+//     totalAssets (300 each, −2.7% to +1.3%) every year after.
+//   THE SURPLUS AND ITS RATIOS: netIncome, endingSurplus, surplusFromIncome,
+//     availableFunding/availableSurplus, fundingGap, capitalFundingGap,
+//     excessAvailableSurplus, excessCapitalRatio, capitalAdequacyRatio (300
+//     each) — endingSurplus −$5.8M to +$2.2M.
+//   FLOAT NOISE: surplusTieOutDifference (268, ±3e-8 dollars) and
+//     beginningCash (35, ±1e-8 dollars on ~$5–16M), the last bits of sums whose
+//     terms moved.
+//   NOTHING ELSE: no premium, rate, charge, expected or incurred loss,
+//   reserve, exposure, cover cost or recovery moves (pricing reads no
+//   investment income), and no field is added or removed.
+// v99: THE ADVERSE DEVELOPMENT RANGES NARROWED (pr/development-ranges;
+// ADVERSE_DEVELOPMENT_RANGE Low 0–5%, Mid 3–8%, High 7–15%, from 1–5%, 5–15%,
+// 15–20%). Captured with --write after the control: aws 1fae189 against v98
+// HOLDS; after merging aws a7f4131 (pr/market-fixed-admin-25) and bdf0ac1
+// (pr/market-level-rescale), both New-version market rooms only, each head
+// still holds v98 and the merged branch v99. Every harness game plays the default level, Low, and on the same
+// uniform draw u the new Low λ (0.05u) is below the old (0.01 + 0.04u) for
+// every u < 1 — so every development figure falls. Diffed field by field
+// against v98 — 17,902 of 39,600 move, in 79 fields, on all 24 instances
+// (both arms, every line and the pool, Y1–Y5); every row moves:
+//   THE DEVELOPMENT (Y1 on, 300 each): priorYearDevelopment less adverse in
+//     all 300 (new/old 0.57–0.96, median 0.83; +$0.04M to +$0.90M), and with
+//     it netIncurredLoss, netPaidLosses, case and IBNR reserves gross and net,
+//     endingNetReserve (−$0.01M to −$1.03M), expectedNetUnpaidLoss, the
+//     indicated reserve at confidence, ALAE / ULAE / LAE incurred and paid,
+//     the LAE reserve, every actual loss / LAE / combined ratio, underwriting
+//     and net income (+$0.002M to +$0.92M a year), endingSurplus (higher in
+//     every row every year, +$0.08M to +$0.92M in Y1, +$0.28M to +$3.85M by
+//     Y5), surplusFromIncome, total assets and liabilities, endingInvestments,
+//     the funding and capital ratios and gaps, nextYearPaydownRate.
+//   THE NEXT YEAR'S OPENING (Y2 on): the beginning surplus, reserves,
+//     investments and invested assets (240 each), investmentIncome (240, −$0.02M
+//     to +$0.06M — reserves down and surplus up move the invested base either
+//     way), and, where development reached a per-claim cover,
+//     priorYearDevelopmentCeded, caseReservesCeded and ibnrCeded (72 real
+//     moves, all smaller, at most −$0.01M).
+//   THE RATE, THROUGH THE EXPERIENCE (Y3 on, none before — development is
+//     still unpriced): finalRatePer100, firstIndicationPer100, the pure
+//     premiums and new loss cost (108 each), −0.07% to −0.75% by Y5; with them
+//     grossPremium, poolPremium, totalMemberCharge, admin and operating expense
+//     and the expected and expense ratios (180 each), marketShare (13 real
+//     moves, the rate's share of the market), and priorFinalRatePer100 /
+//     priorFirstIndicationPer100 from Y4 (72 each).
+//   FLOAT NOISE (below a millionth of a unit): surplusTieOutDifference (267),
+//     investmentReturnRate (33), expectedLossRatio (87 of its 102), beginningCash
+//     (34 of 154), marketShare (5 of 18), caseReservesCeded / ibnrCeded (18 each).
+//   NOTHING ELSE: in Y1–Y2 no rate, premium, expected cost or cover price
+//   moves; no exposure or member count moves in any year; no field is added
+//   or removed.
+// v100: THE PAID-IN CAPITAL IS ROUND (pr/round-paid-in-capital; STARTING_CAPITAL
+// WC $2.0M, GL $8.0M, Property $8.5M, from $0 / $8.06M / $8.53M). Captured with
+// --write after the control: aws 61fcf79 against v99 HOLDS. Diffed field by
+// field against v99 — 5,104 of 39,600 move, in 19 fields, on all 24 instances
+// (both arms, every line and the pool, Y1–Y5):
+//   THE SURPLUS AND WHAT IS EARNED ON IT (300 each): beginingSurplus,
+//     endingSurplus, surplusFromIncome, investedAssets, beginningInvestments,
+//     endingInvestments, investmentIncome, netIncome, totalAssets,
+//     availableFunding, availableSurplus, fundingGap, capitalFundingGap,
+//     excessAvailableSurplus, excessCapitalRatio, capitalAdequacyRatio.
+//     Ending surplus WC +$2.38M to +$2.80M, GL -$0.07M to -$0.08M, Property
+//     -$0.04M: the capital's difference and the investment income on it.
+//   FLOAT NOISE: surplusTieOutDifference (232, ±3e-8 dollars), beginningCash
+//     (39, ±1e-8 dollars), investmentReturnRate (33, ±1e-17).
+//   NOTHING ELSE: no premium, rate, charge, expected or incurred loss,
+//   reserve, exposure, member count, cover cost or recovery moves (pricing
+//   reads no surplus), and no field is added or removed.
+// v101: COVER COSTS TWICE ITS TABLE PRICE IN EVERY YEAR, THE PRIOR BOARD'S
+// HISTORY INCLUDED (wip/cover-price-double; COVER_PRICE_FACTOR x2.0), on aws
+// cb0ac7e, which reproduces v100 here — and so does this build with the factor
+// set to 1 (0 of 39,600 values move). 10,726 of 39,600 values move across 39
+// fields, every one the price of cover or downstream of it: reinsuranceCost on
+// all 300 line-years, each EXACTLY twice v100's (first instance's WC Y1 $978,925
+// -> $1,957,850); the rate it is added to (finalRatePer100 / ratePer100 and the
+// next year's priorFinalRatePer100, 180 of 180 each — WC Y1 $4.0291 -> $4.1360),
+// the member charge and gross premium, the expense and combined ratios, and the
+// income, cash, investments, surplus and capital that follow; marketShare (32, a
+// premium-weighted pool share) and investmentReturnRate (30, by an ulp) with them;
+// surplusTieOutDifference (263) and underwritingIncome (261) where they are not
+// zero. THE OPENING MOVES with the pre-game's doubled cover cost: all 180 of year
+// 1's beginningSurplus / beginningCash / beginningInvestments, year-1 beginning
+// surplus WC -$0.024M to -$0.027M, GL -$0.024M to -$0.026M, Property -$0.036M to
+// -$0.039M; ending surplus -$0.03M to -$0.20M across the years. NO RECOVERY,
+// LOSS, RESERVE, DEVELOPMENT, EXPECTED LOSS, EXPOSURE OR MEMBER FIELD MOVES
+// (reinsuranceRecovery, grossUltimateLoss, netIncurredLoss, endingNetReserve,
+// priorYearDevelopment, expectedLoss, activeExposure, activeMembers: 0 of 300
+// each). No field added or removed. (Captured first on aws e885e77 with the
+// factor in played years only — 9,997 values, the opening unmoved; recaptured.)
+const BASELINE = path.join(__dirname, '../../baselines/VALUE_IDENTITY_v101.json');
 
 function seedOf(id: string) {
   let h = 5381;

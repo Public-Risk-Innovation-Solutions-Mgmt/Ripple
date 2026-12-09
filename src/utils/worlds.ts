@@ -30,6 +30,7 @@
 // Screens that list claims read a world's own rows and say which.
 // ============================================================================
 
+import { marketModelOf, withMarketModel } from './marketModel';
 import { SHOCK_FREE_PRICING, WORLD_COUNT, newLossEngineRuns } from '../data/pricingParameters';
 import { CAPITAL_ADEQUACY_THRESHOLDS } from '../data/defaultAssumptions';
 import { exposureFactor } from '../data/exposureTrend';
@@ -120,7 +121,7 @@ function shadowStartsNow(gs: GameState): boolean {
 }
 
 /** The rate each active line charges this team-year, struck on the averaged state. */
-export function strikeRates(gs: GameState, decisions: DecisionSet): Partial<Record<CoverageLine, StruckLineRate>> {
+function strikeRatesImpl(gs: GameState, decisions: DecisionSet): Partial<Record<CoverageLine, StruckLineRate>> {
   const out: Partial<Record<CoverageLine, StruckLineRate>> = {};
   for (const line of gs.setup.activeLines) {
     const struck = strikeBookRate(line, pricingLineState(gs, line), decisions.byLine[line], gs.currentYearNumber, {
@@ -133,7 +134,7 @@ export function strikeRates(gs: GameState, decisions: DecisionSet): Partial<Reco
 }
 
 /** Run the year in every world. Nothing is committed — see settleWorldsYear. */
-export function playWorldsYear(gs: GameState, decisions: DecisionSet): WorldsYear {
+function playWorldsYearImpl(gs: GameState, decisions: DecisionSet): WorldsYear {
   // THE SHOCK-FREE SHADOW (SHOCK_FREE_PRICING), played beside the game with the
   // same decisions: from the first year a shock is in force it is this game with
   // nothing firing, and the pure premium is struck from its ledger. Before then
@@ -211,7 +212,7 @@ export interface SettledYear {
  * Commit the year: settle each world's loans on the team's one decision, then
  * average. `authorizedLines` applies in every world whose line needs the loan.
  */
-export function settleWorldsYear(gs: GameState, played_: WorldsYear, authorizedLines: CoverageLine[]): SettledYear {
+function settleWorldsYearImpl(gs: GameState, played_: WorldsYear, authorizedLines: CoverageLine[]): SettledYear {
   const settled = played_.perWorld.map(p => p.loanOffers.length > 0
     ? applyLoanAuthorizations(p, gs.currentYearNumber,
       authorizedLines.filter(l => p.loanOffers.some(o => o.line === l)))
@@ -266,7 +267,7 @@ function withRateBasis(result: ResultSet, struck: WorldsYear['struckRates']): Re
 }
 
 /** The game after a settled year: the averaged state, the worlds, the year appended. */
-export function commitSettledYear(
+function commitSettledYearImpl(
   gs: GameState, s: SettledYear,
 ): Pick<GameState, 'poolState' | 'lockedResults' | 'worlds' | 'playedYears' | 'pricingShadow'> {
   const shadow = s.shadow
@@ -700,4 +701,36 @@ function averageLoans(states: PoolState[], yearNumber: number): InterLineLoan[] 
       lenderShares: shares,
     };
   });
+}
+
+/**
+ * strikeRates under the game's own market model (pr/residual-market; utils/marketModel): a Residual market room's
+ * game trends its losses and grows its books at its own rates, whatever ran before it in this process.
+ */
+export function strikeRates(...args: Parameters<typeof strikeRatesImpl>): ReturnType<typeof strikeRatesImpl> {
+  return withMarketModel(marketModelOf(args[0]), () => strikeRatesImpl(...args));
+}
+
+/**
+ * playWorldsYear under the game's own market model (pr/residual-market; utils/marketModel): a Residual market room's
+ * game trends its losses and grows its books at its own rates, whatever ran before it in this process.
+ */
+export function playWorldsYear(...args: Parameters<typeof playWorldsYearImpl>): ReturnType<typeof playWorldsYearImpl> {
+  return withMarketModel(marketModelOf(args[0]), () => playWorldsYearImpl(...args));
+}
+
+/**
+ * settleWorldsYear under the game's own market model (pr/residual-market; utils/marketModel): a Residual market room's
+ * game trends its losses and grows its books at its own rates, whatever ran before it in this process.
+ */
+export function settleWorldsYear(...args: Parameters<typeof settleWorldsYearImpl>): ReturnType<typeof settleWorldsYearImpl> {
+  return withMarketModel(marketModelOf(args[0]), () => settleWorldsYearImpl(...args));
+}
+
+/**
+ * commitSettledYear under the game's own market model (pr/residual-market; utils/marketModel): a Residual market room's
+ * game trends its losses and grows its books at its own rates, whatever ran before it in this process.
+ */
+export function commitSettledYear(...args: Parameters<typeof commitSettledYearImpl>): ReturnType<typeof commitSettledYearImpl> {
+  return withMarketModel(marketModelOf(args[0]), () => commitSettledYearImpl(...args));
 }

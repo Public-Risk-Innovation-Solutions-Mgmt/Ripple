@@ -31,9 +31,9 @@ import type {
 } from '../contract';
 import { teamNumbers } from '../contract';
 import type { MarketLevel, MarketTeamLineResult, StoredMarketYear } from '../contract';
-import { marketLevelOf } from '../market';
+import { marketLevelOf, marketScaleOf, marketVersionOf, storedMarketModelOf } from '../market';
 import type { CoverageLine } from '../../types/simulation';
-import { shownShares, type RoomSharesByYear } from '../marketShares';
+import { sharesByYearShown, shownShares, type RoomSharesByYear } from '../marketShares';
 import { buildStandings } from '../standings';
 
 /** Canonical order, and the fallback for a header written before the host
@@ -43,6 +43,8 @@ const LINE_ORDER: CoverageLine[] = ['WC', 'GL', 'Property'];
 /** One team as the header's roster holds it. Keyed by teamId in the map. */
 export interface RosterEntry {
   name: string;
+  /** The host's rename (renameTeam) — what every screen shows. Absent until renamed. */
+  displayName?: string;
   lines: CoverageLine[];
   joined: boolean;
   lockedYear: number | null;
@@ -106,6 +108,8 @@ export interface RoomHeader {
   eventName: string;
   /** The pool's name. ⚠ Optional on the item: a header written before it existed reads the event name. */
   poolName?: string;
+  /** Each team names its own pool (RoomView.teamPoolNames). ⚠ Absent on a header written before it existed. */
+  teamPoolNames?: boolean;
   yearCount: number;
   startingYear: number;
   expectedTeams: number;
@@ -130,6 +134,14 @@ export interface RoomHeader {
   marketSharesByYear?: RoomSharesByYear;
   /** Market competition's level. ⚠ Absent on a header written before it existed: reads 'off'. */
   market?: MarketLevel;
+  /** Market version. ⚠ Only 'new' is stored; absent (Current, or a header from before the option) reads 'current'. */
+  marketVersion?: 'new';
+  /** The New version's level table. ⚠ Only 2 is stored; absent (a room created before the rescale) reads 1. */
+  marketScale?: 2;
+  /** Market model (pr/residual-market). ⚠ Only 'residual' is stored; absent (Standard, or a header from before the option) reads 'standard'. */
+  marketModel?: 'residual';
+  /** The decision reset (RoomView.decisionReset). ⚠ Absent on a header from before it. */
+  decisionReset?: true;
   createdAt: number;
   updatedAt: number;
   rev: number;
@@ -241,6 +253,7 @@ export function buildTeamView(
 ): TeamView {
   return {
     name: entry.name,
+    ...(entry.displayName !== undefined ? { displayName: entry.displayName } : {}),
     teamNumber,
     lines: [...entry.lines],
     joined: entry.joined,
@@ -262,6 +275,7 @@ export function buildRoomView(header: RoomHeader, fetched: Fetched, role: Caller
     seed: header.seed,
     eventName: header.eventName,
     poolName: header.poolName || header.eventName,
+    ...(header.teamPoolNames ? { teamPoolNames: true } : {}),
     yearCount: header.yearCount,
     startingYear: header.startingYear,
     expectedTeams: header.expectedTeams,
@@ -272,6 +286,10 @@ export function buildRoomView(header: RoomHeader, fetched: Fetched, role: Caller
     ...(header.shocksOn !== undefined ? { shocksOn: header.shocksOn } : {}),
     ...(role === 'host' && header.editHistory ? { editHistory: header.editHistory.map(e => ({ ...e })) } : {}),
     market: marketLevelOf(header.market),
+    ...(marketVersionOf(header.marketVersion) === 'new' ? { marketVersion: 'new' as const } : {}),
+    ...(marketScaleOf(header.marketScale) === 2 ? { marketScale: 2 as const } : {}),
+    ...(storedMarketModelOf(header.marketModel) === 'residual' ? { marketModel: 'residual' as const } : {}),
+    ...(header.decisionReset ? { decisionReset: true as const } : {}),
     ...(role === 'host' && fetched.marketYears && Object.keys(fetched.marketYears).length > 0 ? { marketByYear: fetched.marketYears } : {}),
     hidden: header.hidden ?? false,
     currentYear: header.currentYear,
@@ -284,6 +302,9 @@ export function buildRoomView(header: RoomHeader, fetched: Fetched, role: Caller
     // Host only, the latest known year's, as in localTransport: a player gets its own on CallerView.
     ...(role === 'host' && shownShares(header, header.marketSharesByYear)
       ? { marketShares: shownShares(header, header.marketSharesByYear) } : {}),
+    // Host only: every known year's, for the Teams tab's year selector.
+    ...(role === 'host' && sharesByYearShown(header, header.marketSharesByYear)
+      ? { marketSharesByYear: sharesByYearShown(header, header.marketSharesByYear) } : {}),
     // EVERY TEAM'S STANDING, a player's or a viewer's (the Market Survey tab):
     // the host's table's figures alone (session/standings), as localTransport.
     ...((role === 'player' || role === 'viewer') && fetched.standings
@@ -291,11 +312,12 @@ export function buildRoomView(header: RoomHeader, fetched: Fetched, role: Caller
         const { byTeam } = rosterNumbers(header);
         return buildStandings(
           orderedRoster(header).map(([teamId, entry]) => ({
-            name: entry.name, teamNumber: byTeam.get(teamId) ?? entry.teamNumber ?? 0, lines: entry.lines,
+            name: entry.name, displayName: entry.displayName, teamNumber: byTeam.get(teamId) ?? entry.teamNumber ?? 0, lines: entry.lines,
             results: fetched.standings!.get(teamId),
           })),
           header.currentYear,
           shownShares(header, header.marketSharesByYear),
+          sharesByYearShown(header, header.marketSharesByYear),
         );
       })() } : {}),
     createdAt: header.createdAt,

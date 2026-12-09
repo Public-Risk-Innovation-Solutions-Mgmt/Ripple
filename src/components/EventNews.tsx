@@ -1,6 +1,10 @@
 // ============================================================================
-// THE NEWS OF AN EVENT — a banner the moment it happens, and a list to look
-// back on.
+// THE NEWS OF AN EVENT — a banner the moment it happens.
+//
+// ⚠ THE "EVENTS SO FAR" LIST IS GONE (pr/remove-events-so-far). It listed every
+// past year's event on the Decisions page; display only, removed. The banner
+// stays, and past events are still on the Year Walkthrough, the statements, the
+// exports, the charts and (for a host) the setup and Edit game screens.
 //
 // ⚠ AT ONCE. When a player advances into a year in which an event begins, the
 // banner names it, says in one line what it is, and which of the team's own
@@ -21,6 +25,8 @@ import { eventNewsByYear, type EventNews } from '../utils/yearEvents';
 import { LINE_FULL_NAME } from '../utils/lineDisplay';
 
 const linesText = (n: EventNews) => n.lines.map(l => LINE_FULL_NAME[l]).join(', ');
+/** The banner's "Your lines affected" — none for an event that names no lines (Investment Loss: its sentence says what it touched). */
+const affectedText = (n: EventNews) => (n.lines.length ? `Your lines affected: ${linesText(n)}.` : '');
 
 /** The banner: the events new in the year just played, until dismissed. */
 export function EventNewsBanner({ played, startingYear }: { played: ResultSet[]; startingYear: number }) {
@@ -40,7 +46,7 @@ export function EventNewsBanner({ played, startingYear }: { played: ResultSet[];
             <p key={n.key} data-testid="event-news-item">
               <span className="font-medium">{n.label}.</span>{' '}
               {n.description}{' '}
-              <span className="text-amber-700">Your lines affected: {linesText(n)}.</span>
+              <span className="text-amber-700">{affectedText(n)}</span>
             </p>
           ))}
           <p className="text-xs text-amber-700">Its effect is in your {year} results.</p>
@@ -49,28 +55,6 @@ export function EventNewsBanner({ played, startingYear }: { played: ResultSet[];
           className="rounded p-1 text-amber-600 hover:bg-amber-100" aria-label="Dismiss">
           <X size={16} />
         </button>
-      </div>
-    </div>
-  );
-}
-
-/** Every event so far, by the year it began — shown once there is one. */
-export function EventsPanel({ played, startingYear }: { played: ResultSet[]; startingYear: number }) {
-  const rows = [...eventNewsByYear(played)].flatMap(([y, news]) => news.map(n => ({ year: startingYear + y - 1, n })));
-  if (rows.length === 0) return null;
-  return (
-    <div data-testid="events-panel" className="max-w-screen-2xl mx-auto px-4 pt-4">
-      <div className="rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
-        <h3 className="text-sm font-semibold text-gray-800">Events so far</h3>
-        <ul className="mt-1.5 space-y-1 text-sm text-gray-700">
-          {rows.map(({ year, n }) => (
-            <li key={`${year}-${n.key}`} data-testid="events-panel-item">
-              <span className="font-mono text-gray-500">{year}</span>{' '}
-              <span className="font-medium">{n.label}</span> — {n.description}{' '}
-              <span className="text-gray-500">({linesText(n)})</span>
-            </li>
-          ))}
-        </ul>
       </div>
     </div>
   );

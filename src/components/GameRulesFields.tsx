@@ -9,19 +9,17 @@ import { useState } from 'react';
 import { Shuffle, Trash2, Zap } from 'lucide-react';
 import { DEVELOPMENT_LEVELS, type DevelopmentSetting } from '../data/pricingParameters';
 import { drawShockSchedule, drawableShocks } from '../session/shockDraw';
+import { hostShockLabel } from '../utils/shockLosses';
 import type { ScheduledShockSpec } from '../session/contract';
 import type { CoverageLine } from '../types/simulation';
+import { scenarioName } from '../utils/scenarios';
 
 // ⚠ EVERY ONE OF THE R MODEL'S TWELVE EVENTS IS OFFERED, AND EVERY ONE RUNS —
 // the same list Randomise draws from (session/shockDraw.ts).
 const SCHEDULABLE = drawableShocks();
 
-/** '#2 Winterstorm/Rainstorm' — an id that is not one of the twelve shows as itself. */
-function shockLabel(id: string): string {
-  const name = SCHEDULABLE.find(s => s.id === id)?.name;
-  if (!name) return id;
-  return id.startsWith('#') ? `${id} ${name}` : name;
-}
+/** '#2 Winterstorm/Rainstorm' — the one host format (shockLosses.hostShockLabel). */
+const shockLabel = hostShockLabel;
 
 /**
  * A line's adverse development level: None, Low, Mid or High
@@ -132,7 +130,7 @@ export function ShockScheduleFields({ seed, ensureSeed, yearCount, shocks, setSh
             value={shockId}
             onChange={e => setShockId(e.target.value)}
           >
-            {SCHEDULABLE.map(s => <option key={s.id} value={s.id}>{s.id} — {s.name}</option>)}
+            {SCHEDULABLE.map(s => <option key={s.id} value={s.id}>{hostShockLabel(s.id)}</option>)}
           </select>
         </label>
         <label className="block">
@@ -167,7 +165,7 @@ export function ShockScheduleFields({ seed, ensureSeed, yearCount, shocks, setSh
       </div>
       {drawnFor && !drawStale && (
         <p data-testid="shock-drawn-note" className="mt-1.5 text-xs text-black">
-          Drawn from seed <span className="font-mono">{drawnFor.seed}</span> over {drawnFor.yearCount} years.
+          Drawn from scenario <span className="font-mono">{scenarioName(drawnFor.seed)}</span> over {drawnFor.yearCount} years.
         </p>
       )}
       {drawStale && (

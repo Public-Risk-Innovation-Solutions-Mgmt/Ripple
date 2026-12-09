@@ -24,6 +24,12 @@
 // old handler reads no number and shows "Team undefined" on every host screen.
 // Handler first, as above.
 //
+// THE DECISION RESET (RoomView.decisionReset) GOES THE OTHER WAY: front end
+// first, or both together. An old handler stamps no flag, so a new front end
+// keeps the old carry-forward rule in its rooms; an old front end against a new
+// handler would carry a team's last lock in a room whose market step counts the
+// team at the reset. See docs/handoff/AWS_HANDLER_HANDOFF.md.
+//
 // NOTHING ON `multiplayer` IS DEPLOYED TODAY, so there is no live break to fix;
 // this is recorded for whoever first takes this branch to an environment.
 // See docs/handoff/AWS_HANDLER_HANDOFF.md, which carries the same warning.
@@ -69,9 +75,9 @@
 
 import type { CoverageLine } from '../types/simulation';
 import type { GameEdit, YearSettings } from '../utils/gameEdits';
-import type { MarketLevel } from '../data/pricingParameters';
+import type { MarketLevel, MarketModel, MarketVersion } from '../data/pricingParameters';
 import type { MarketTeamLineResult } from '../utils/market/marketStep';
-export type { MarketLevel, MarketTeamLineResult };
+export type { MarketLevel, MarketModel, MarketVersion, MarketTeamLineResult };
 export type { GameEdit, YearSettings } from '../utils/gameEdits';
 
 // ---------------------------------------------------------------- json
@@ -226,7 +232,8 @@ export function normalizeRecoveryCode(input: string): string {
 
 /**
  * THE SEEDS A ROOM MAY BE CREATED WITH — the scenario numbers "1" to "20", as
- * text (stable-scenarios commit 9). The scenario is the game's only seed, and
+ * text (stable-scenarios commit 9), and the two named scenarios' ids "21" and
+ * "22" (pr/named-scenarios). The scenario is the game's only seed, and
  * solo setup offers the same twenty (utils/scenarios.ts reads them from here).
  * Both transports refuse any other seed at createRoom.
  *
@@ -235,7 +242,13 @@ export function normalizeRecoveryCode(input: string): string {
  * end that sends only these is accepted by the old handler, but a handler that
  * refuses others must be live before anything relies on the refusal.
  */
-export const ROOM_SEEDS: readonly string[] = Array.from({ length: 20 }, (_, i) => String(i + 1));
+export const ROOM_SEEDS: readonly string[] = [
+  ...Array.from({ length: 20 }, (_, i) => String(i + 1)),
+  // THE NAMED SCENARIOS (pr/named-scenarios): "21" Staff Retreat and "22" Test
+  // Seed — outside the twenty designed slots, shown by name and never as a
+  // number (utils/scenarios.scenarioName; pricingParameters NAMED_SCENARIOS).
+  '21', '22',
+];
 export const isRoomSeed = (seed: unknown): boolean => typeof seed === 'string' && ROOM_SEEDS.includes(seed);
 
 export function isSessionError(e: unknown): e is SessionError {
@@ -550,8 +563,11 @@ export interface TeamYearSummary {
  *
  *   per line  the team's exposure on the line / the total exposure on that line
  *             of every team in the room that writes it
- *   pool      the team's total premium / the room's total premium — the lines'
- *             exposures are in different units (payroll, TIV), premium is not
+ *   pool      the simple AVERAGE of the team's line shares, over the lines in
+ *             the room (marketShares.poolShareOf). The lines' exposures are in
+ *             different units (payroll, TIV), so they are not summed; each
+ *             line's share is a fraction, and fractions average. It was the
+ *             team's share of the room's premium until pr/pool-share-average.
  *
  * Fractions, not percentages. At the opening every team holds the same book, so
  * N teams each read 1/N on every line and the pool.
@@ -617,6 +633,8 @@ export interface StandingSummary {
 }
 export interface StandingTeam {
   name: string;
+  /** The host's rename (TeamView.displayName); the table shows teamDisplayName. */
+  displayName?: string;
   teamNumber: number;
   lines: CoverageLine[];
   /** Keyed by year as a string, as TeamView.resultsByYear; absent with nothing posted. */
@@ -626,6 +644,13 @@ export interface RoomStandings {
   teams: StandingTeam[];
   /** The room's shares for the latest known year — the host's own (RoomView.marketShares). */
   marketShares?: RoomMarketShares;
+  /**
+   * EVERY KNOWN YEAR'S SHARES, keyed by year as a string (0 the opening), for
+   * the Market Survey's year selector (pr/market-survey-order) — the host's own
+   * (RoomView.marketSharesByYear). A year whose set is not complete yet is
+   * absent; the table falls back to marketShares for the latest.
+   */
+  marketSharesByYear?: Record<string, RoomMarketShares>;
 }
 
 // ---------------------------------------------------------------- views
@@ -696,8 +721,45 @@ export function teamNumbers(inJoinOrder: Array<{ teamNumber?: number }>, next?: 
   return { numbers, next: n };
 }
 
-/** "Team 1 | Bob's Pool" — how every host screen pairs a team's number with its name. */
-export const teamLabel = (t: { teamNumber: number; name: string }): string => `Team ${t.teamNumber} | ${t.name}`;
+/**
+ * A TEAM'S POOL NAME, AS EVERYONE SEES IT (wip/team-chosen-names): the name the
+ * host renamed it to (TeamView.displayName), or the name it chose at join.
+ * `name` itself never changes once a team has joined — it is the team's handle
+ * on the wire (rejoin, viewers, the reclaim path) — so a rename is display only.
+ */
+export const teamDisplayName = (t: { name: string; displayName?: string }): string => t.displayName ?? t.name;
+
+/** "Team 1 | Bob's Pool" — how every screen pairs a team's number with its pool name. */
+export const teamLabel = (t: { teamNumber: number; name: string; displayName?: string }): string =>
+  `Team ${t.teamNumber} | ${teamDisplayName(t)}`;
+
+/**
+ * THE POOL NAME RULES — one place for the join screen, the host's rename and
+ * both transports: trimmed, 3 to 30 characters, and unique within the room
+ * regardless of case ("Harbour" and "harbour" are one name). Checked when a
+ * team is CREATED or RENAMED; a team already in an older room keeps the name it
+ * has, whatever its length.
+ */
+export const TEAM_NAME_MIN = 3;
+export const TEAM_NAME_MAX = 30;
+/** What is wrong with a pool name, or null. `name` is trimmed first. */
+export function teamNameProblem(name: string): string | null {
+  const n = name.trim();
+  if (n.length === 0) return 'Enter a pool name.';
+  if (n.length < TEAM_NAME_MIN || n.length > TEAM_NAME_MAX) {
+    return `A pool name must be ${TEAM_NAME_MIN} to ${TEAM_NAME_MAX} characters.`;
+  }
+  return null;
+}
+/** One name, case and surrounding space aside. */
+export const sameTeamName = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** Is `name` held by another team in the room — as its join name or its renamed display name? */
+export function teamNameTaken(
+  teams: ReadonlyArray<{ name: string; displayName?: string }>, name: string, except?: { name: string },
+): boolean {
+  return teams.some(t => t !== except && t.name !== except?.name
+    && (sameTeamName(t.name, name) || (t.displayName !== undefined && sameTeamName(t.displayName, name))));
+}
 
 export function mayCreateTeam(status: EventStatus): boolean {
   return status === 'OPEN';
@@ -779,6 +841,30 @@ export interface SetEventHiddenResponse {
  * year is processed on the new settings when the host advances, like every
  * other team's. Teams are not told (wip/mid-game-edits rule 4).
  */
+/**
+ * THE HOST RENAMES A TEAM (wip/team-chosen-names) — e.g. an inappropriate pool
+ * name. Host token only (NOT_HOST otherwise). `teamName` names the team as it
+ * joined, or by its current display name; `newName` follows the join rules
+ * (teamNameProblem; free in the room regardless of case, the team's own names
+ * aside) and becomes TeamView.displayName. The team's handle (`name`) does not
+ * change, so its tokens, viewers, results and decisions are untouched. The
+ * change history (RoomView.editHistory) records it: kind 'team-renamed'.
+ * Renaming a team to the name it already shows writes nothing.
+ */
+export interface RenameTeamRequest {
+  code: string;
+  /** Host token only. */
+  token: string;
+  teamName: string;
+  newName: string;
+}
+
+export interface RenameTeamResponse {
+  room: RoomView;
+  /** What the history recorded — absent when nothing changed. */
+  edit?: GameEdit;
+}
+
 export interface EditGameRequest {
   code: string;
   /** Host token only. */
@@ -802,7 +888,17 @@ export interface EditGameResponse {
 // accidental render away from projecting it. `read` enforces this rather than
 // trusting the caller to look away.
 export interface TeamView {
+  /**
+   * The name the team chose at join — its POOL NAME and its handle on the wire
+   * (rejoin, viewers, reclaim). Never changed after the join; see displayName.
+   */
   name: string;
+  /**
+   * THE HOST'S RENAME (renameTeam), when there has been one — e.g. to replace an
+   * inappropriate name. Every screen shows teamDisplayName(team): this, or
+   * `name`. Absent on a team never renamed, and on every older room.
+   */
+  displayName?: string;
   /**
    * THE TEAM'S NUMBER IN THE ROOM — the first team to join is 1, the next 2, and
    * so on (teamNumbers below). Stored with the room, given once at join and
@@ -915,8 +1011,18 @@ export interface RoomView {
    * when creating the room, separate from the event name the lobby shows.
    * ⚠ ALWAYS PRESENT ON THE VIEW: a room created before it existed, or created
    * with it blank, reads the event name here.
+   * ⚠ NOT READ BY A ROOM WITH teamPoolNames: there each team's pool is named
+   * after the team (below).
    */
   poolName: string;
+  /**
+   * EACH TEAM NAMES ITS OWN POOL (wip/team-chosen-names). True on every room
+   * created since: a team's game calls its pool by the team's own name
+   * (teamDisplayName), not the room's poolName, and the host sets no pool name.
+   * ⚠ ABSENT ON AN OLDER ROOM, which keeps its host-set pool name for every
+   * team, exactly as before.
+   */
+  teamPoolNames?: boolean;
   yearCount: number;
   startingYear: number;
   /**
@@ -963,6 +1069,44 @@ export interface RoomView {
    */
   market?: MarketLevel;
   /**
+   * MARKET VERSION (pr/market-new-version): the host's Current / New, set at
+   * creation. ONLY 'new' IS EVER STORED OR SENT: absent — every room created on
+   * Current, and every room stored before the option existed — reads 'current'
+   * and plays exactly as before. New plays the reworked market
+   * (pricingParameters.ts MARKET_NEW) and books part of each team's admin fixed
+   * (MARKET_NEW_FIXED_ADMIN) while the market is on. Every caller sees it.
+   */
+  marketVersion?: 'new';
+  /**
+   * THE NEW VERSION'S LEVEL TABLE (pr/market-level-rescale): 2 on a New-version
+   * room created from the rescale on (Low / Medium / High with the rescaled
+   * meanings, MARKET_NEW). ABSENT on every room created before it, which keeps
+   * playing the table it started with (MARKET_NEW_SCALE_1), today's High
+   * included. Stamped by the server at creation; never sent by a client.
+   */
+  marketScale?: 2;
+  /**
+   * THE MARKET MODEL (pr/residual-market): the host's Standard / Residual
+   * market, set at creation, only with the market on. ONLY 'residual' IS EVER
+   * STORED OR SENT: absent — every Standard room, and every room stored before
+   * the option existed — reads 'standard' and plays exactly as before. A
+   * Residual market room turns the outside supply off, grows every book by an
+   * exposure trend, trends losses per unit at its own rate, keeps a hidden
+   * residual market and adds a second exit for a team priced well above the
+   * room (pricingParameters.ts RESIDUAL_MARKET). Every caller sees it.
+   */
+  marketModel?: 'residual';
+  /**
+   * THE DECISION RESET: true on every room created from the reset on — each
+   * round opens on the reset values, and a team that does not lock a year plays
+   * them (session/client/decisions.ts decisionsForYear; StoredMarketTeamInput
+   * .reset). ABSENT on every room created before it, which keeps carrying a
+   * team's last lock into a year it did not lock, so its replays and stored
+   * market years stay what they were. Stamped by the server at creation; never
+   * sent by a client.
+   */
+  decisionReset?: true;
+  /**
    * EVERY YEAR'S STORED MARKET STEP — HOST ONLY (the Teams columns, the Charts
    * line, the stale-rate flags): year (a string) -> the inputs used and every
    * team's result. A player or viewer reads only its own team's, on
@@ -981,6 +1125,12 @@ export interface RoomView {
   teams: TeamView[];
   /** Every team's room market share — HOST ONLY; absent for every other caller. */
   marketShares?: RoomMarketShares;
+  /**
+   * Every known year's shares (marketShares.sharesByYearShown) — HOST ONLY, for
+   * the Teams tab's year selector (pr/market-survey-order). A player or viewer
+   * gets the same on RoomStandings.marketSharesByYear.
+   */
+  marketSharesByYear?: Record<string, RoomMarketShares>;
   /**
    * EVERY TEAM'S STANDING — PLAYERS AND VIEWERS ONLY (the Market Survey tab):
    * the host's Teams table's figures for every team and the room's shares, read
@@ -1103,10 +1253,20 @@ export interface StoredMarketTeamInput {
   /** The year whose lock supplied the figures. */
   fromYear: number;
   /**
-   * ⚠ STALE: the team had not locked this year, so it counts at its last locked
-   * rate and decisions, on its book carried forward — flagged to the host.
+   * ⚠ STALE: the team had not locked this year and counted at its last locked
+   * rate and decisions, on its book carried forward. ROOMS BEFORE THE DECISION
+   * RESET ONLY: a team that does not lock now plays the reset (`reset` below),
+   * so a year stored from then on is never stale.
    */
   stale: boolean;
+  /**
+   * THE RESET: the team did not lock this year, so it played the round's
+   * starting values (decisionDefaults roundStartDecisions — the reset, every
+   * round) and counts at the rate they strike, from the round-start input its
+   * client posted with the year before's result (SubmitRequest.market).
+   * Absent on a year the team locked.
+   */
+  reset?: true;
   byLine: Partial<Record<CoverageLine, MarketLockLine>>;
 }
 
@@ -1114,6 +1274,10 @@ export interface StoredMarketTeamInput {
 export interface StoredMarketYear {
   year: number;
   level: Exclude<MarketLevel, 'off'>;
+  /** The version the step ran on: 'new' in a New-version room; absent (Current, or a room from before) reads 'current'. */
+  version?: 'new';
+  /** The New version's level table the step ran on: 2 (rescaled); absent reads 1 (a room created before the rescale). */
+  scale?: 2;
   /** Per team name. A team that never locked any year is absent here and in `result`, and named in `missing`. */
   inputs: Record<string, StoredMarketTeamInput>;
   missing: string[];
@@ -1121,6 +1285,25 @@ export interface StoredMarketYear {
   result: Record<string, Partial<Record<CoverageLine, MarketTeamLineResult>>>;
   /** Non-renewed members nobody took, per line — refilled as outside supply next year. */
   untakenDropped: Partial<Record<CoverageLine, number>>;
+  /** The market model the step ran on (pr/residual-market): 'residual' in a Residual market room; absent reads 'standard'. */
+  model?: 'residual';
+  /** A Residual market room's residual market, per line: its year (in, out, end), carried into next year's step. */
+  rm?: Partial<Record<CoverageLine, ResidualMarketYear>>;
+}
+
+/**
+ * ONE YEAR OF A LINE'S RESIDUAL MARKET (pr/residual-market), exposure in base-year $M. `start` is last year's
+ * `end` grown by the exposure trend; in come last year's withdrawn members (`inWithdrawn`), this year's
+ * second-exit leavers (`inSecondExit`) and non-renewed members (`inDropped`); out go the members teams took
+ * (`drawn`). end = start + inWithdrawn + inSecondExit − drawn + inDropped.
+ */
+export interface ResidualMarketYear {
+  start: number;
+  inWithdrawn: number;
+  inSecondExit: number;
+  drawn: number;
+  inDropped: number;
+  end: number;
 }
 
 // ---------------------------------------------------------------- requests
@@ -1133,7 +1316,7 @@ export interface StoredMarketYear {
 // another; a server author reading it would have built the wrong thing.
 // The table shape for the index is in src/session/server/keys.ts.
 export interface CreateRoomRequest {
-  /** One of ROOM_SEEDS, "1" to "20": the scenario. Any other is refused. */
+  /** One of ROOM_SEEDS, "1" to "20" or the named "21" and "22": the scenario. Any other is refused. */
   seed: string;
   yearCount: number;
   startingYear: number;
@@ -1142,6 +1325,9 @@ export interface CreateRoomRequest {
    * The pool's name — see RoomView.poolName. ⚠ OPTIONAL ON THE REQUEST so a
    * client older than the handler still creates rooms (the handler deploys
    * first); absent or blank, the room's pool is named after the event.
+   * ⚠ SINCE wip/team-chosen-names EACH TEAM NAMES ITS OWN POOL at join
+   * (RoomView.teamPoolNames), so the host's screen no longer asks; a value sent
+   * is stored but no team's game reads it.
    */
   poolName?: string;
   /** Non-binding — see RoomView.expectedTeams. */
@@ -1175,6 +1361,16 @@ export interface CreateRoomRequest {
   shocks: ScheduledShockSpec[];
   /** Market competition (RoomView.market). Omitted reads 'off'; the setup form sends the host's choice, Medium by default. */
   market?: MarketLevel;
+  /**
+   * Market version (RoomView.marketVersion). Omitted reads 'current'; anything other than 'current' or 'new' is
+   * refused (INVALID_REQUEST). The setup form sends 'new' only when the host chose it.
+   */
+  marketVersion?: MarketVersion;
+  /**
+   * Market model (RoomView.marketModel). Omitted reads 'standard'; anything other than 'standard' or 'residual' is
+   * refused, and so is 'residual' with the market Off (INVALID_REQUEST). The setup form sends the host's choice.
+   */
+  marketModel?: MarketModel;
   /**
    * ⚠ THE HOST'S TOKEN, MINTED BY THE CLIENT, AND IT DOUBLES AS THE
    * IDEMPOTENCY KEY. A retried createRoom used to make a SECOND room and the
@@ -1222,6 +1418,12 @@ export interface JoinRequest {
    * VIEWER names an existing team to watch. The host no longer pre-registers a
    * roster, because the name is part of the team's own game setup — the same
    * act as choosing its lines, and set at the same single moment.
+   *
+   * ⚠ IT IS THE TEAM'S POOL NAME (wip/team-chosen-names): trimmed, 3 to 30
+   * characters (teamNameProblem, else INVALID_REQUEST), and free in the room
+   * regardless of case — a name any team holds, as chosen or as renamed by the
+   * host, is TEAM_TAKEN. A viewer or a returning player may give the name in
+   * any case, or a team's renamed display name.
    *
    * Omit when `pin` is given.
    */
@@ -1428,9 +1630,18 @@ export interface SubmitRequest {
   decisions?: JsonValue;
   result?: TeamYearSummary;
   /**
-   * WITH A LOCK (`decisions`) IN A ROOM WITH THE MARKET ON: the year's rate,
-   * book and market decisions per line (MarketLockInput). Ignored without
-   * `decisions`, and in a room with the market off.
+   * IN A ROOM WITH THE MARKET ON (MarketLockInput: rate, book and market
+   * decisions per line). Ignored in a room with the market off.
+   *
+   * WITH A LOCK (`decisions`): the locked year's own.
+   *
+   * WITH A RESULT AND NO LOCK: THE NEXT ROUND'S START — the input at the round's
+   * starting values (decisionDefaults roundStartDecisions; the reset, every
+   * round) for year `yearNumber + 1`, struck on the team's game as it stands after
+   * `yearNumber`. Kept, and used by the market step if the team does not lock
+   * that year (StoredMarketTeamInput.reset); a lock replaces it. A team that
+   * neither locks nor ever posts one is left out of the year's market
+   * (`missing`); nothing carries from an earlier lock.
    */
   market?: MarketLockInput;
 }
@@ -1562,6 +1773,8 @@ export interface SessionTransport {
   // ⚠ HOST-ONLY, AND ITS OWN ENDPOINT for the reason setEventHidden is: a write
   // that is neither a year's advance nor a team's submit. See EditGameRequest.
   editGame(req: EditGameRequest): Promise<EditGameResponse>;
+  // ⚠ HOST-ONLY, its own endpoint for the same reason. See RenameTeamRequest.
+  renameTeam(req: RenameTeamRequest): Promise<RenameTeamResponse>;
 }
 
 // ---------------------------------------------------------------- faults

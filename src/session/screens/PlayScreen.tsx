@@ -45,9 +45,9 @@
 // ============================================================================
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Clock, Copy, Eye, KeyRound, Loader2, Lock, Users } from 'lucide-react';
+import { CheckCircle2, Clock, Copy, Eye, KeyRound, Loader2, Lock, Users } from 'lucide-react';
 import { sessionTransport, isSessionError, type SessionError } from '../index';
-import { newSessionToken, eventStatusOf, mayCreateTeam, teamLabel, SessionError as SessionErrorClass, type EventStatus } from '../contract';
+import { newSessionToken, eventStatusOf, mayCreateTeam, teamLabel, teamDisplayName, teamNameProblem, teamNameTaken, sameTeamName, TEAM_NAME_MAX, TEAM_NAME_MIN, SessionError as SessionErrorClass, type EventStatus } from '../contract';
 import { clearActive, forgetTeamCredential, loadActive, loadHeld, rememberTeamCredential, saveActive } from '../client/identity';
 import { useRoom } from '../client/useRoom';
 import { navigate } from '../client/navigation';
@@ -220,7 +220,7 @@ export default function PlayScreen({ code, role }: Props) {
   // shown beside the status strip's locked/open indicator.
   const [draftStatus, setDraftStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
   const lastSavedDecisions = useRef<string | null>(null);
-  // ⚠ ALWAYS CARRY-FORWARD, EVEN WHEN A DRAFT IS WHAT'S SHOWN — the sub-menu's
+  // ⚠ ALWAYS THE ROUND'S START, EVEN WHEN A DRAFT IS WHAT'S SHOWN — the sub-menu's
   // per-line activity indicator asks "has this line changed from what happens
   // if nothing is touched this year", not "does it differ from the draft",
   // so the baseline is the same decisionsForYear() seed regardless of which
@@ -228,7 +228,7 @@ export default function PlayScreen({ code, role }: Props) {
   const baselineDecisions = useRef<DecisionSet | null>(null);
   // ⚠ A SEPARATE ACTIVITY SIGNAL, NOT A DATA DIFF — "clicked Next past this
   // tab" means the team reviewed it, whether or not anything on it actually
-  // changed from carry-forward. Same lifetime as baselineDecisions: reset
+  // changed from the round's start. Same lifetime as baselineDecisions: reset
   // once per year, beside it.
   const reviewedViaNext = useRef<Set<LineView>>(new Set());
 
@@ -242,6 +242,13 @@ export default function PlayScreen({ code, role }: Props) {
   // further down needs `locked` and hooks cannot follow a conditional return.
   // Null-safe: `room`/`you` are not yet known this early in a fresh mount.
   const myTeam = room?.teams.find(t => t.name === you?.teamName);
+  // What is wrong with the pool name being typed (the contract's rules), or
+  // another team already holding it in any case — null when it may be used.
+  // ⚠ A NAME THIS BROWSER ALREADY HOLDS IS ITS OWN TEAM RETURNING (a rejoin),
+  // not a collision — the held credential goes with it (enter, below).
+  const holdsDraft = heldCreds.some(c => sameTeamName(c.teamName, nameDraft));
+  const joinNameProblem = teamNameProblem(nameDraft)
+    ?? (room && !holdsDraft && teamNameTaken(room.teams, nameDraft) ? 'Another team in this room already has that name.' : null);
   const locked = myTeam?.locked ?? false;
 
   // ⚠ SET HERE, NEVER INFERRED FROM error ALONE — error.code is BAD_TOKEN for
@@ -261,9 +268,10 @@ export default function PlayScreen({ code, role }: Props) {
     }
   }, [error, token, code]);
 
-  // Reseed on year change, from the last submitted set. For a player that is
-  // carry-forward; for a viewer it is simply what the team it watches last
-  // locked, which is the most recent thing there is to show.
+  // Reseed on year change: the round's own locked set if there is one, else the
+  // round's starting values — the reset, every round (decisionDefaults
+  // resetDecisionSet). Nothing carries from the year before, for a player or a
+  // viewer of one.
   const seededYear = useRef<number | null>(null);
   // Per team NAME: the token this tab minted for its first join attempt, held
   // so a retry presents the same one. See JoinRequest.token.
@@ -273,14 +281,14 @@ export default function PlayScreen({ code, role }: Props) {
     if (seededYear.current === room.currentYear) return;
     seededYear.current = room.currentYear;
     // Seeding the editable set is the same question the replay asks: what was
-    // this team playing in this year? For an unlocked year that is the most
-    // recent lock before it — carry-forward, unchanged in meaning.
+    // this team playing in this year? For an unlocked year that is the round's
+    // start — the reset — and never an earlier lock.
     // The room's shocks: a host-scheduled room fires its schedule, so its
     // switch is whether anything is scheduled (shockLosses.gameShocksOn).
-    const carryForward = decisionsForYear(room.currentYear, you.decisionsByYear, room.shocks.length > 0);
-    baselineDecisions.current = carryForward;
+    const roundStart = decisionsForYear(room.currentYear, you.decisionsByYear, room.shocks.length > 0, room.decisionReset === true);
+    baselineDecisions.current = roundStart;
     reviewedViaNext.current = new Set();
-    // ⚠ A SAVED DRAFT WINS OVER CARRY-FORWARD, THE FIRST TIME THIS YEAR IS
+    // ⚠ A SAVED DRAFT WINS OVER THE ROUND'S START, THE FIRST TIME THIS YEAR IS
     // SEEDED. This runs exactly once per year transition, before anything is
     // held locally for that year yet, so the draft (if any) is always "newer
     // than anything held locally" in the simple sense Mike's guide asks for —
@@ -293,7 +301,7 @@ export default function PlayScreen({ code, role }: Props) {
       lastSavedDecisions.current = JSON.stringify(restored);
       return;
     }
-    setDecisions(carryForward);
+    setDecisions(roundStart);
   }, [room, you, role]);
 
   // ---- per-tab activity, for the Decisions sub-menu's indicator -----------
@@ -302,8 +310,9 @@ export default function PlayScreen({ code, role }: Props) {
   // selection, its funding confidence level (the slider OR the Expected
   // toggle — either one moving counts, same as the funding panel's own
   // "changed from Expected" read), and Pool's investment allocation, each
-  // compared against carry-forward — PLUS "clicked Next past this tab"
-  // (reviewedViaNext), which is not a data comparison at all. More signals
+  // compared against the round's start — PLUS "clicked Next past this tab"
+  // (reviewedViaNext), which is not a data comparison at all; for Pool, also
+  // leaving it for a line (handleSelectLineView). More signals
   // can OR in later; this is deliberately a first slice, not the finished
   // rule. `undefined` while there is no baseline yet (still loading) —
   // GameShell renders nothing in that case rather than a misleading "0 of N".
@@ -327,6 +336,18 @@ export default function PlayScreen({ code, role }: Props) {
   /** TabNav's onNext — "I reviewed this tab," independent of whether its data changed. */
   function handleLineReviewed(line: LineView) {
     reviewedViaNext.current.add(line);
+  }
+
+  /**
+   * The sub-menu's line selection. LEAVING POOL FOR A LINE COUNTS POOL AS
+   * REVIEWED, exactly as Next past it does: keeping the investment mix is a
+   * valid choice, so moving on from Pool marks it done whether or not the mix
+   * changed. Lines are counted as before (selecting one marks nothing).
+   * Display only — the badge; decisions and the lock are untouched.
+   */
+  function handleSelectLineView(next: LineView) {
+    if (lineView === 'pool' && next !== 'pool') reviewedViaNext.current.add('pool');
+    setLineView(next);
   }
 
   // ---- auto-save the current year's draft (Mike's guide, Step 5) ----------
@@ -358,7 +379,7 @@ export default function PlayScreen({ code, role }: Props) {
     setActionError(null);
     setMovedAway(false);
     try {
-      const held = heldCreds.find(c => c.teamName === teamName);
+      const held = heldCreds.find(c => sameTeamName(c.teamName, teamName));
       // ⚠ A TOKEN ON THE FIRST JOIN TOO, NOT ONLY ON A REJOIN. Minted here and
       // held for this team name, so a retry after a lost response presents the
       // SAME token and lands on the rejoin path instead of TEAM_TAKEN — which
@@ -471,14 +492,11 @@ export default function PlayScreen({ code, role }: Props) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50/30 p-6">
         <div className="mx-auto w-full max-w-[480px] pt-10">
-          <button
-            type="button"
-            data-testid="back-to-lobby"
-            onClick={() => navigate('/')}
-            className="mb-4 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <ArrowLeft size={14} /> Back to Lobby
-          </button>
+          {/* ⚠ NO "BACK TO LOBBY" FOR A TEAM OR A VIEWER (pr/no-lobby-for-teams),
+              here or on the status strip below. A hosted game keeps its people in
+              it: one that wants to leave closes the tab, and comes back by the join
+              link, its recovery code or the host's hand-off. The host keeps its
+              "Main page" (HostShell); single player and Test player their own. */}
           <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Room {code}</p>
           <h1 className="text-2xl font-semibold text-slate-800">{room.eventName}</h1>
           <p className="mt-1 text-sm text-slate-500">
@@ -532,7 +550,7 @@ export default function PlayScreen({ code, role }: Props) {
                     }}
                     className="w-full rounded-lg border border-blue-300 bg-white px-3 py-2 text-left text-sm text-blue-800"
                   >
-                    Resume as {c.teamName}
+                    Resume as {teamDisplayName(room?.teams.find(t => t.name === c.teamName) ?? { name: c.teamName })}
                   </button>
                 ))}
               </div>
@@ -628,15 +646,27 @@ export default function PlayScreen({ code, role }: Props) {
             </div>
           ) : (
             <div data-testid="team-picker" className="mt-4 space-y-4">
+              {/* ⚠ THE TEAM'S OWN POOL NAME (wip/team-chosen-names): the name
+                  its game calls its pool, and how the room shows it — "Team N |
+                  name". The rules are the contract's (teamNameProblem, free in
+                  the room in any case); the server checks them again. */}
               <label className="block">
-                <span className="text-xs font-medium uppercase tracking-wide text-slate-500">Team name</span>
+                <span className="text-xs font-medium uppercase tracking-wide text-slate-500">Your pool's name</span>
                 <input
                   data-testid="team-name"
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   placeholder="e.g. Harbour Mutual"
+                  maxLength={TEAM_NAME_MAX}
                   value={nameDraft}
                   onChange={e => setNameDraft(e.target.value)}
                 />
+                <span data-testid="team-name-help" className="mt-1 block text-xs text-black">
+                  {TEAM_NAME_MIN} to {TEAM_NAME_MAX} characters, different from every other team&rsquo;s. The room shows it as
+                  {' '}&ldquo;Team N | your name&rdquo;.
+                </span>
+                {nameDraft.trim().length > 0 && joinNameProblem && (
+                  <span data-testid="team-name-problem" className="mt-1 block text-xs text-red-700">{joinNameProblem}</span>
+                )}
               </label>
 
               {/* ⚠ SHOWN, NOT CHOSEN. This was a three-button picker and a
@@ -665,7 +695,7 @@ export default function PlayScreen({ code, role }: Props) {
               <button
                 type="button"
                 data-testid="join-team"
-                disabled={nameDraft.trim().length === 0 || claiming !== null}
+                disabled={joinNameProblem !== null || claiming !== null}
                 onClick={() => { void enter(nameDraft.trim()); }}
                 className="w-full rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-medium text-white disabled:bg-slate-300"
               >
@@ -690,7 +720,7 @@ export default function PlayScreen({ code, role }: Props) {
       <div className="flex min-h-screen flex-col items-center justify-center text-slate-500">
         <Loader2 className="animate-spin" size={20} />
         <p className="mt-3 text-sm font-medium" data-testid="game-building">
-          Building {you.teamName}'s opening position…
+          Building {teamDisplayName(myTeam ?? { name: you.teamName ?? '' })}'s opening position…
         </p>
         <p className="mt-1 text-xs text-black">
           Three pre-game years are simulated in this browser, from the room's seed.
@@ -725,10 +755,17 @@ export default function PlayScreen({ code, role }: Props) {
       multiplayer
       // The team's share of the ROOM, its own figure only (CallerView).
       roomMarketShare={you.marketShare ?? null}
+      // The top bar's "Team N | name" — in a room where each team names its pool.
+      teamNumber={room.teamPoolNames ? myTeam?.teamNumber : undefined}
       // Every team's standing — the host's Teams table, read only, own row highlighted.
       marketSurvey={<MarketSurveyTab room={room} ownTeam={you.teamName} />}
+      // The Annual Statement's Market Survey section — the same standings, the same own row.
+      statementStandings={room.standings ? {
+        teams: room.standings.teams, marketShares: room.standings.marketShares, marketSharesByYear: room.standings.marketSharesByYear,
+        startingYear: room.startingYear, currentYear: room.currentYear, yearCount: room.yearCount, ownTeam: you.teamName,
+      } : undefined}
       lineView={lineView}
-      onSelectLineView={setLineView}
+      onSelectLineView={handleSelectLineView}
       // A viewer passes no advance handler at all, so no button renders.
       onAdvanceYear={isViewer ? undefined : () => { void submit(); }}
       canAdvance={!locked && !submitting && !complete && !processing}
@@ -772,7 +809,7 @@ export default function PlayScreen({ code, role }: Props) {
                       Team {myTeam.teamNumber} |{' '}
                     </span>
                   )}
-                  <span data-testid="watched-team">{you.teamName}</span>
+                  <span data-testid="watched-team">{teamDisplayName(myTeam ?? { name: you.teamName ?? '' })}</span>
                 </span>
                 {/* ⚠ SHOWN, WITH NO CONTROL BESIDE IT. After the join the lines are
                     a fact about this team rather than a setting. */}
@@ -807,7 +844,9 @@ export default function PlayScreen({ code, role }: Props) {
                 )}
 
                 <span className="text-black" data-testid="viewer-basis">
-                  decisions as last locked
+                  {room.decisionReset
+                    ? (locked ? 'decisions as locked' : 'decisions not locked yet: the round\'s starting values')
+                    : 'decisions as last locked'}
                 </span>
 
                 {!complete && outstanding.length > 0 && (
@@ -852,14 +891,7 @@ export default function PlayScreen({ code, role }: Props) {
               <span data-testid="game-error" className="text-red-600">{game.error}</span>
             )}
 
-            <button
-              type="button"
-              data-testid="back-to-lobby"
-              onClick={() => navigate('/')}
-              className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              <ArrowLeft size={13} /> Back to Lobby
-            </button>
+            {/* No "Back to Lobby" for a team or a viewer — see the join screen above. */}
           </div>
         </div>
       }

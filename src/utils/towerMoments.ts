@@ -72,6 +72,7 @@
 // years must produce distinct values, and year 1 full-market must reproduce the
 // closed-form reference literals.
 
+import { modelScopedMap } from './marketModel';
 import {
   GL_LOSS_MODEL,
   GL_SEVERITY_COMPONENTS,
@@ -142,8 +143,10 @@ export interface BandMoments {
 // Map -> under budget only once the cache persisted across calls with an integer
 // key), and module level because a per-call cache only ever saves work WITHIN one
 // call and rebuilds the same entries on the next.
-const glBandCache = new Map<number, BandMoments[]>();
-const wcBandCache = new Map<number, BandMoments[]>();
+// One Map per market model (utils/marketModel): a Residual market room trends its severities at its own rate.
+const glBandCache = modelScopedMap<number, BandMoments[]>();
+// One Map per market model (utils/marketModel): a Residual market room trends its severities at its own rate.
+const wcBandCache = modelScopedMap<number, BandMoments[]>();
 // ⚠ PROPERTY IS A Map NOW, AND IT USED TO BE A SINGLE SLOT. Its severity trends
 // at the draw from this commit (PROPERTY_DRAW_SEVERITY_TREND_PER_YEAR), so the
 // mixture the tower integrates moves with the year exactly as WC's and GL's do.
@@ -151,15 +154,16 @@ const wcBandCache = new Map<number, BandMoments[]>();
 // and quietly understated the cession by the whole trend — which is why
 // property-claim-check's year-invariance assertion was a tripwire rather than
 // decoration.
-const propertyBandCache = new Map<number, BandMoments[]>();
+// One Map per market model (utils/marketModel): a Residual market room trends its severities at its own rate.
+const propertyBandCache = modelScopedMap<number, BandMoments[]>();
 
 // Exported for the harness, which must be able to force a cold cache to prove
 // warm and cold agree. Nothing in the engine calls this.
 export function resetTowerMomentCache(): void {
-  glBandCache.clear();
-  wcBandCache.clear();
-  propertyBandCache.clear();
-  edgeMomentCache.clear();
+  glBandCache.clearAll();
+  wcBandCache.clearAll();
+  propertyBandCache.clearAll();
+  edgeMomentCache.clearAll();
 }
 
 // Both severity trends floor at year 1 (see wcSeverityTrend / glSeverityTrend).
@@ -188,10 +192,11 @@ const severityYearKey = (yearNumber: number) => Math.max(1, Math.floor(yearNumbe
 // to three times per region. Keyed by (component identity, region, year) it is
 // computed once and read by every group that uses it.
 interface EdgeMoments { M0: Float64Array; M1: Float64Array; M2: Float64Array; }
-const edgeMomentCache = new Map<string, EdgeMoments>();
+// One Map per market model (utils/marketModel): a Residual market room trends its severities at its own rate.
+const edgeMomentCache = modelScopedMap<string, EdgeMoments>();
 
 function edgeMomentsFor(mu: number, sigma: number, edges: number[], cacheKey: string | null): EdgeMoments {
-  if (cacheKey) { const hit = edgeMomentCache.get(cacheKey); if (hit) return hit; }
+  if (cacheKey) { const hit = edgeMomentCache().get(cacheKey); if (hit) return hit; }
   const n = edges.length;
   const M0 = new Float64Array(n), M1 = new Float64Array(n), M2 = new Float64Array(n);
   const s2 = sigma * sigma;
@@ -211,7 +216,7 @@ function edgeMomentsFor(mu: number, sigma: number, edges: number[], cacheKey: st
     M2[i] = e2 * normalCdf(z - 2 * sigma);
   }
   const out = { M0, M1, M2 };
-  if (cacheKey) edgeMomentCache.set(cacheKey, out);
+  if (cacheKey) edgeMomentCache().set(cacheKey, out);
   return out;
 }
 
@@ -259,7 +264,7 @@ function bandMomentsForEdges(
 // invalidation list, but the YEAR is, and glBandCache is keyed on it.
 function glBandMomentsAll(yearNumber: number): BandMoments[] {
   const yk = severityYearKey(yearNumber);
-  const hit = glBandCache.get(yk);
+  const hit = glBandCache().get(yk);
   if (hit) return hit;
   const weights = untiltedGlWeights();
   const shift = Math.log(glSeverityTrend(yk));
@@ -272,7 +277,7 @@ function glBandMomentsAll(yearNumber: number): BandMoments[] {
     hi: Math.min(l.attachment + l.limit, cap),
   }));
   const out = bandMomentsForEdges(comps, bounds);
-  glBandCache.set(yk, out);
+  glBandCache().set(yk, out);
   return out;
 }
 
@@ -290,7 +295,7 @@ function glBandMomentsAll(yearNumber: number): BandMoments[] {
 function wcBandMomentsAll(yearNumber: number, group: WcRatingGroup): BandMoments[] {
   const yk = severityYearKey(yearNumber);
   const key = GROUP_INDEX[group] + 16 * yk;
-  const hit = wcBandCache.get(key);
+  const hit = wcBandCache().get(key);
   if (hit) return hit;
   const spec = WM.ratingGroups[group];
   // UNTILTED group weights — the pricing basis (invariant 2). tiltedWeights is
@@ -305,7 +310,7 @@ function wcBandMomentsAll(yearNumber: number, group: WcRatingGroup): BandMoments
     lo: l.attachment, hi: l.attachment + l.limit,
   }));
   const out = bandMomentsForEdges(comps, bounds);
-  wcBandCache.set(key, out);
+  wcBandCache().set(key, out);
   return out;
 }
 
@@ -318,7 +323,7 @@ function wcBandMomentsAll(yearNumber: number, group: WcRatingGroup): BandMoments
 // the year a real cache key rather than a symmetry argument.
 function propertyBandMomentsAll(yearNumber: number): BandMoments[] {
   const yk = severityYearKey(yearNumber);
-  const hit = propertyBandCache.get(yk);
+  const hit = propertyBandCache().get(yk);
   if (hit) return hit;
   const shift = Math.log(propertySeverityTrend(yk));
   const comps = PM.severityMixture.map((c, j) => ({
@@ -335,7 +340,7 @@ function propertyBandMomentsAll(yearNumber: number): BandMoments[] {
     lo: Math.min(l.attachment, PM.severityCap),
     hi: Math.min(l.attachment + l.limit, PM.severityCap),
   })));
-  propertyBandCache.set(yk, out);
+  propertyBandCache().set(yk, out);
   return out;
 }
 

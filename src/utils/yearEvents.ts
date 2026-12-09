@@ -21,7 +21,7 @@
 
 import type { Claim, CoverageLine, LineResultSet, Occurrence, Region, ResultSet } from '../types/simulation';
 import type { ShockRecord } from '../types/shocks';
-import { SHOCK_EVENTS, SHOCK_EVENT_LABELS } from './shockLosses';
+import { eventLines, POOL_WIDE_EVENTS, SHOCK_EVENTS, SHOCK_EVENT_LABELS } from './shockLosses';
 import { PROPERTY_CAT_EARTHQUAKE } from '../data/defaultAssumptions';
 import { LINE_FULL_NAME } from './lineDisplay';
 
@@ -41,9 +41,14 @@ export function drawnEventName(peril: string | undefined): string {
   return (peril !== undefined ? DRAWN_EVENT_NAME[peril] : undefined) ?? 'Catastrophe';
 }
 
-/** "Earthquake — Central region", or the bare name when the event struck no one region. */
-export function eventLabel(name: string, region?: Region): string {
-  return region ? `${name} — ${region} region` : name;
+/**
+ * An event as a player reads it on the Results card, the "Events This Year"
+ * row and the claims: its player name alone. ⚠ NO REGION (pr/event-wording):
+ * players are not told where a regional event struck; the engine still places
+ * its large claim, and the Year Walkthrough keeps its region row.
+ */
+export function eventLabel(name: string): string {
+  return name;
 }
 
 export interface YearEventLine {
@@ -172,17 +177,11 @@ export function yearEvents(result: AnyResult): YearEvent[] {
 /** The event a claim came from, as a player reads it — or undefined for an ordinary claim. */
 export function claimEventLabel(claim: Claim, occurrence?: Occurrence): string | undefined {
   if (claim.shockId !== undefined) {
-    // ⚠ A REGIONAL EVENT NAMES THE REGION IT ACTUALLY STRUCK — the occurrence's.
-    // The retired catalogue fixed one region per event, but the new engine
-    // draws the struck region per firing; the catalogue's region is only the
-    // fallback when no occurrence is to hand, as it was before 3b.
-    const regional = SHOCK_EVENTS.find(e => e.id === claim.shockId)?.regional ?? false;
-    const fixed = RETIRED_CATALOGUE_REGION[claim.shockId]?.[claim.line];
-    return eventLabel(SHOCK_EVENT_LABELS[claim.shockId]?.eventName ?? claim.shockId,
-      regional ? (occurrence?.region ?? fixed) : fixed);
+    // ⚠ THE NAME ALONE, NO REGION (pr/event-wording) — eventLabel.
+    return eventLabel(SHOCK_EVENT_LABELS[claim.shockId]?.eventName ?? claim.shockId);
   }
   if (claim.line === 'Property' && claim.tier === CAT_TIER && occurrence?.isCatastrophe) {
-    return eventLabel(drawnEventName(occurrence.peril), occurrence.region);
+    return eventLabel(drawnEventName(occurrence.peril));
   }
   return undefined;
 }
@@ -219,72 +218,129 @@ export function eventSentence(ev: YearEvent): string {
 
 // ============================================================================
 // THE NEWS — what a player is told the moment a year in which an event began
-// is played. The event's name and region, one plain line saying what it is,
-// and which of the team's own lines it touched: NOTHING ELSE. No size, no
-// level, no dollars, no claim count — those are in the year's results, which
-// show at the same time (utils/knownYears). The line list is the team's: a result carries only the
-// lines its team writes, so a hosted team never learns another's.
+// is played. The event's player name, one plain sentence of what happened, and
+// which of the team's own lines it touched: NOTHING ELSE. No region, no size,
+// no level, no dollars, no duration — those are in the year's results, which
+// show at the same time (utils/knownYears), or are the host's. The line list
+// is the team's: a result carries only the lines its team writes, so a hosted
+// team never learns another's.
 //
-// ⚠ ONE LINE PER EVENT NAME, AND IT IS THE PLAYER'S NAME, so a scheduled
+// ⚠ ONE DESCRIPTION PER EVENT NAME, AND IT IS THE PLAYER'S NAME, so a scheduled
 // earthquake and a drawn one read identically (the rule at the head of this
 // file). Written to say what happened, never how bad: nothing here may hint at
 // a band or a level.
+//
+// ⚠ THE WORDING IS THE BOARD'S, VERBATIM (pr/event-wording). One sentence per
+// event; no region anywhere in the news (the name carries none, the sentence
+// names none — the engine still places a regional event's large claim in the
+// region it draws); no figure; no duration; no extra line on older claims or
+// on what to expect. The banner's "Your lines affected" line stays.
+//
+// ⚠ EVERY EVENT IS NEWS (pr/shock-events-display). Investment Loss and Member
+// Withdrawal act off the shock map — on the returns, and on next year's book —
+// so they put no claim, loss or expected loss on a line and yearEvents drops
+// them; they are read from the year's records in the year they fire. An event
+// is listed once, in the year it fires: no later-year note while an effect is
+// in force, which would tell players when it ends. Hosts keep the full details
+// (the schedule, Charts' Events key).
 // ============================================================================
+
+/**
+ * WHAT EACH EVENT DOES, IN A PLAYER'S WORDS — by the player's name. The board's
+ * wording, verbatim; no region, figure or duration.
+ */
 export const EVENT_DESCRIPTIONS: Readonly<Record<string, string>> = {
   'Earthquake': 'A major earthquake strikes, damaging buildings and injuring people at work.',
   'Winterstorm': 'A severe winter storm brings heavy rain, snow and flooding.',
-  'Wildfire': 'A wildfire spreads through the area, burning buildings and land.',
-  'Legislation Change': 'A change in the law widens what claims can recover, old and new.',
+  'Wildfire': 'A wildfire spreads, burning buildings and land.',
+  'Legislation Change': 'A new law widens what injured parties can recover, on both new and existing claims.',
   'Workers Compensation Legislation: Increased Medical Fee Schedule':
-    "A new medical fee schedule raises what workers' compensation pays for injured workers' care, and WC claims cost more for a few years.",
-  'Economic Recession': 'A recession takes hold, and members and their workforces feel it.',
+    'The state raises the medical fee schedule, so treating injured workers costs more.',
+  'Economic Recession': 'A recession takes hold, and members and their workforces feel the strain.',
   'Nuclear Verdict': 'A jury returns an exceptionally large award in a liability lawsuit.',
   'Social Inflation': 'Juries and claimants push liability awards and settlements higher.',
   'Pandemic': 'A pandemic spreads, and illness among workers rises.',
   'Economic Inflation': 'Prices rise quickly, and the cost of settling claims rises with them.',
-  'Large Investment Loss': 'Financial markets fall sharply, and invested assets lose value.',
-  'Large Member Withdrawal': 'A large member leaves the pool.',
-  'Catastrophe': 'A natural catastrophe strikes the region.',
+  'Large Investment Loss': "Financial markets fall sharply, and the pool's invested assets lose value.",
+  'Large Member Withdrawal': 'A large member has left the pool.',
+  // A drawn property catastrophe that is not an earthquake (none today): named, no region.
+  'Catastrophe': 'A natural catastrophe strikes.',
 };
+/** The description of an event by its player name. */
+export function eventDescription(name: string): string {
+  return EVENT_DESCRIPTIONS[name] ?? EVENT_DESCRIPTIONS['Catastrophe'];
+}
+/**
+ * The off-map events whose news names no lines: Investment Loss touches the
+ * invested assets, which its sentence already says, so the banner has no
+ * "Your lines affected" line for it.
+ */
+const NO_LINES: readonly string[] = ['Investment Loss'];
 
 export interface EventNews {
   /** Stable within the year. Not for display. */
   key: string;
-  /** "Earthquake — Central region". */
+  /** The player's name, "Earthquake" — never a region. */
   label: string;
   description: string;
-  /** The team's own lines the event touched, in the game's line order. */
+  /** The team's own lines the event touched, in the game's line order. Empty for Investment Loss (NO_LINES): nothing more is said. */
   lines: CoverageLine[];
 }
 
 const NEWS_LINE_ORDER: readonly CoverageLine[] = ['WC', 'GL', 'Property'];
 
+/** The catalogue's entry for a record, by its id. */
+const catalogueOf = (shockId: string) => SHOCK_EVENTS.find(e => e.id === shockId);
+
+/** The team's lines a pool record reaches: its per-line split (the team's own lines), else what it lists. */
+const recordLines = (rec: ShockRecord): CoverageLine[] => {
+  const have = rec.byLine ? (Object.keys(rec.byLine) as CoverageLine[]) : rec.linesAffected;
+  return NEWS_LINE_ORDER.filter(l => have.includes(l));
+};
+
+
+
 /**
  * EACH EVENT AS NEWS, IN THE FIRST YEAR IT TOUCHES THE TEAM: played years
- * (yearNumber >= 1) in order -> the events new that year. An event is its key
- * and the year it began (`sinceYear`, or the year itself), so one that is still
- * in force is not repeated, a second firing of the same event is news again,
- * and one whose effect starts a year late is told the first year it has one.
- * A line counts as touched when the event put a claim, a loss or an expected
- * loss on it.
+ * (yearNumber >= 1) in order -> the events new that year. No later-year note
+ * for an effect still in force: that would tell the player when it ends
+ * (pr/shock-events-display). An event
+ * is its key and the year it began (`sinceYear`, or the year itself), so one
+ * that is still in force is not repeated, a second firing of the same event is
+ * news again, and one whose effect starts a year late is told the first year
+ * it has one. A line counts as touched when the event put a claim, a loss or
+ * an expected loss on it; an event that acts off the map (Investment Loss,
+ * Member Withdrawal) is news in the year it fires, on the lines its record
+ * reaches.
  */
 export function eventNewsByYear(results: readonly AnyResult[]): Map<number, EventNews[]> {
   const out = new Map<number, EventNews[]>();
   const seen = new Set<string>();
   for (const r of [...results].filter(x => x.yearNumber >= 1).sort((a, b) => a.yearNumber - b.yearNumber)) {
     const news: EventNews[] = [];
+    const told = (key: string, name: string, lines: CoverageLine[]) => {
+      // ⚠ THE PLAYER'S NAME ALONE — no region (pr/event-wording).
+      news.push({ key, label: name, description: eventDescription(name), lines });
+    };
     for (const ev of yearEvents(r)) {
       const id = `${ev.key}|${ev.sinceYear ?? r.yearNumber}`;
       if (seen.has(id)) continue;
       const lines = NEWS_LINE_ORDER.filter(l => ev.lines.some(x => x.line === l && (x.claims > 0 || x.grossLoss > 0 || x.expectedGrossLossAdded > 0)));
       if (lines.length === 0) continue;
       seen.add(id);
-      news.push({
-        key: ev.key,
-        label: eventLabel(ev.name, ev.region),
-        description: EVENT_DESCRIPTIONS[ev.name] ?? EVENT_DESCRIPTIONS['Catastrophe'],
-        lines,
-      });
+      told(ev.key, ev.name, lines);
+    }
+    const recs = r.shockEvents ?? [];
+    // The events that act off the map: in the year they fire, on the lines their record reaches.
+    for (const rec of recs) {
+      const e = catalogueOf(rec.shockId);
+      if (!e || rec.yearFired !== r.yearNumber || eventLines(e.name).length > 0 || !POOL_WIDE_EVENTS.includes(e.name)) continue;
+      const id = `${rec.shockId}|${rec.yearFired}`;
+      if (seen.has(id)) continue;
+      const lines = recordLines(rec);
+      if (lines.length === 0) continue;
+      seen.add(id);
+      told(rec.shockId, shockName(rec), NO_LINES.includes(e.name) ? [] : lines);
     }
     out.set(r.yearNumber, news);
   }

@@ -11,7 +11,10 @@
 // The step itself is utils/market/marketStep.ts.
 // ============================================================================
 
-import { MARKET_DEFAULT_LEVEL, NEW_MEMBERS_SLIDER, NON_RENEWAL_SLIDER, type MarketLevel } from '../data/pricingParameters';
+import {
+  MARKET_DEFAULT_LEVEL, MARKET_MODEL_DEFAULT, MARKET_NEW_SCALE_CURRENT, MARKET_VERSION_DEFAULT, NEW_MEMBERS_SLIDER, NON_RENEWAL_SLIDER, type MarketLevel,
+  type MarketModel, type MarketNewScale, type MarketVersion,
+} from '../data/pricingParameters';
 import type { CoverageLine, MarketLineInput } from '../types/simulation';
 import { runMarketStep, type MarketTeamInput, type MarketTeamLineResult } from '../utils/market/marketStep';
 import type { MarketLockInput, MarketLockLine, StoredMarketTeamInput, StoredMarketYear } from './contract';
@@ -25,7 +28,34 @@ export const marketLevelOf = (v: unknown): MarketLevel =>
 /** A create request's level: absent reads 'off' too (the form always sends one; MARKET_DEFAULT_LEVEL is its default). */
 export const requestedMarketLevel = (v: unknown): MarketLevel | null =>
   v === undefined ? 'off' : (LEVELS as readonly string[]).includes(v as string) ? (v as MarketLevel) : null;
-export { MARKET_DEFAULT_LEVEL };
+export { MARKET_DEFAULT_LEVEL, MARKET_NEW_SCALE_CURRENT };
+
+/** A stored room's market version: only 'new' is ever stored; anything else (an older room) reads 'current'. */
+export const marketVersionOf = (v: unknown): MarketVersion => (v === 'new' ? 'new' : 'current');
+
+/**
+ * A stored room's New-version level table (pr/market-level-rescale): only 2 is ever stored; anything else — every
+ * room created before the rescale — reads 1 and keeps playing the levels it started with.
+ */
+export const marketScaleOf = (v: unknown): MarketNewScale => (v === 2 ? 2 : 1);
+
+/**
+ * A create request's market version (pr/market-new-only): absent reads MARKET_VERSION_DEFAULT ('new'), and 'new' is
+ * 'new'; 'current' — no longer offered for new rooms — and anything unknown are refused (null). Rooms created before
+ * keep their stored version (marketVersionOf).
+ */
+export const requestedMarketVersion = (v: unknown): MarketVersion | null =>
+  v === undefined ? MARKET_VERSION_DEFAULT : v === 'new' ? 'new' : null;
+
+/** A stored room's market model (pr/residual-market): only 'residual' is ever stored; anything else — every Standard room and every room from before the option — reads 'standard'. */
+export const storedMarketModelOf = (v: unknown): MarketModel => (v === 'residual' ? 'residual' : 'standard');
+
+/**
+ * A create request's market model: absent reads MARKET_MODEL_DEFAULT ('standard'); 'standard' and 'residual' are
+ * themselves, anything else is refused (null). 'residual' with the market Off is refused by the caller.
+ */
+export const requestedMarketModel = (v: unknown): MarketModel | null =>
+  v === undefined ? MARKET_MODEL_DEFAULT : v === 'standard' || v === 'residual' ? v : null;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const finitePositive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
@@ -56,22 +86,36 @@ export function validMarketLockInput(x: unknown, lines: readonly CoverageLine[])
 export interface MarketRosterEntry {
   name: string;
   teamNumber: number;
-  /** The team's latest lock's market input at or before the year, and that lock's year. */
-  latest?: { year: number; input: MarketLockInput };
+  /**
+   * The team's market input for the year, and the year that supplied it: its
+   * lock of the year, or — not locked — the round-start input its client posted
+   * (`reset`). (Rooms before the decision reset passed an earlier lock here,
+   * which counts `stale`.)
+   */
+  latest?: { year: number; input: MarketLockInput; reset?: boolean };
 }
 
 /**
  * THE YEAR'S MARKET STEP, FROM THE ROOM'S STATE — what advance stores. A team
- * that locked the year counts at its own figures. One that did not counts at its
- * LAST locked rate and decisions (it plays them too), on its book carried
- * forward from last year's step (the book after the moves, less the engine's
- * drop), and is flagged `stale`. One that never locked is left out (`missing`):
+ * that locked the year counts at its own figures. One that did not plays the
+ * round's starting values — the reset, every round — and counts at the rate
+ * they strike, from the round-start input its client posted, flagged `reset`.
+ * (In a room from before the decision reset, an earlier lock was passed instead
+ * and counted at its rate on the book carried forward from last year's step,
+ * flagged `stale`; that path stays for those rooms' replays.) One with neither
+ * is left out (`missing`):
  * its game plays without a market result, as a team outside the market would.
  */
 export function marketYearForAdvance(a: {
   code: string;
   seed: string;
   level: Exclude<MarketLevel, 'off'>;
+  /** The room's market version; 'current' (or absent) plays the market as it was before the option. */
+  version?: MarketVersion;
+  /** The New version's level table: 2 for a room created from pr/market-level-rescale on; absent plays 1. */
+  scale?: MarketNewScale;
+  /** The room's market model (pr/residual-market); 'standard' (or absent) plays the market as it was before the option. */
+  model?: MarketModel;
   lines: readonly CoverageLine[];
   year: number;
   roster: readonly MarketRosterEntry[];
@@ -93,7 +137,7 @@ export function marketYearForAdvance(a: {
       const book = stale && prev ? prev.bookAfter * (1 - prev.engineNonRenewal) : l.book;
       byLine[line] = { ...l, book };
     }
-    inputs[t.name] = { teamNumber: t.teamNumber, fromYear: t.latest.year, stale, byLine };
+    inputs[t.name] = { teamNumber: t.teamNumber, fromYear: t.latest.year, stale, ...(t.latest.reset ? { reset: true as const } : {}), byLine };
     teams.push({
       key: keyOf(t.teamNumber),
       lines: Object.fromEntries(Object.entries(byLine).map(([line, l]) => [line, {
@@ -103,13 +147,40 @@ export function marketYearForAdvance(a: {
     });
     nameOfKey[keyOf(t.teamNumber)] = t.name;
   }
+  // A RESIDUAL MARKET ROOM (pr/residual-market): last year's residual market carries in, with the members
+  // withdrawn last year — each team's book short of where last year's step left it after its non-renewal (the
+  // engine's Member Withdrawal, which the step never sees). A stale team's book is that figure itself: nothing short.
+  const residual = a.model === 'residual';
+  const withdrawnLastYear: Partial<Record<CoverageLine, number>> = {};
+  if (residual) {
+    for (const [name, inp] of Object.entries(inputs)) {
+      for (const line of a.lines) {
+        const prev = a.previous?.result[name]?.[line];
+        const now = inp.byLine[line];
+        if (!prev || !now) continue;
+        const short = prev.bookAfter * (1 - prev.engineNonRenewal) - now.book;
+        if (short > 1e-9 * Math.max(1, now.book)) withdrawnLastYear[line] = (withdrawnLastYear[line] ?? 0) + short;
+      }
+    }
+  }
   const step = runMarketStep({
-    level: a.level, seed: `${a.code}|${a.seed}`, year: a.year, lines: a.lines, teams,
+    level: a.level, ...(a.version === 'new' ? { version: 'new' as const } : {}),
+    ...(a.version === 'new' && a.scale === 2 ? { scale: 2 as const } : {}), seed: `${a.code}|${a.seed}`, year: a.year, lines: a.lines, teams,
     untakenDroppedLastYear: a.previous?.untakenDropped ?? {},
+    ...(residual ? {
+      model: 'residual' as const,
+      rmLastYear: Object.fromEntries(a.lines.map(l => [l, a.previous?.rm?.[l]?.end ?? 0])),
+      withdrawnLastYear,
+    } : {}),
   });
   const result: Record<string, Partial<Record<CoverageLine, MarketTeamLineResult>>> = {};
   for (const [key, r] of Object.entries(step.teams)) result[nameOfKey[key]] = r;
-  return { year: a.year, level: a.level, inputs, missing, result, untakenDropped: step.untakenDropped };
+  return {
+    year: a.year, level: a.level, ...(a.version === 'new' ? { version: 'new' as const } : {}),
+    ...(a.version === 'new' && a.scale === 2 ? { scale: 2 as const } : {}),
+    inputs, missing, result, untakenDropped: step.untakenDropped,
+    ...(residual ? { model: 'residual' as const, rm: step.rm ?? {} } : {}),
+  };
 }
 
 /** One team's stored results, by year — CallerView.marketByYear. */

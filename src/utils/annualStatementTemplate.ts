@@ -36,7 +36,8 @@
 //     Net Worth.
 //   · Underwriting — each line's own written, new and renewal exposure, Retained
 //     % as Renewal Business over last year's Written Exposures, and its rate; at
-//     pool scope the lines' sum where their exposures share a unit (see below).
+//     pool scope the lines' sum where their exposures share a unit, and line by
+//     line where they do not (perLineUnderwritingRows).
 //   · Contributions To The Current Calendar Year — each program year's net loss
 //     and LAE valued at the year the statement stands at, less the same valued a
 //     year earlier (programYearsOf at both), split for each older accident year
@@ -59,12 +60,15 @@ import {
   type AnnualStatement, type AyBlock, type StatementSection,
 } from './resultsStatement';
 import { lineDisplayName } from './lineDisplay';
+import { displayRate, rateUnitLabel } from './rateDisplay';
 import { TEMPLATE_BORDERS } from './annualStatementBorders';
 import { marketSeedOf } from './bookUnits';
 import { deriveSubRng } from './random';
+import { fixedAdminOf, showsAdminSplit } from './fixedAdmin';
 import type { CoverageLine, GameState, LineResultSet, LineView, ResultSet } from '../types/simulation';
 
-export type FigureFormat = 'dollars' | 'pct' | 'ratio' | 'exposure' | 'rate';
+/** 'rateTiv': Property's rate per $100,000 of TIV (utils/rateDisplay), to the cent. */
+export type FigureFormat = 'dollars' | 'pct' | 'ratio' | 'exposure' | 'rate' | 'rateTiv';
 
 /** One template row. `label` is the template's text exactly, spaces included. */
 export type TemplateRow =
@@ -74,7 +78,9 @@ export type TemplateRow =
   | { kind: 'header'; label: string; dates?: boolean; allYears?: boolean }
   /** A heading with no figures of its own (the Contributions' two claim groups). */
   | { kind: 'heading'; label: string }
-  | { kind: 'figure'; label: string; key: string; format: FigureFormat };
+  | { kind: 'figure'; label: string; key: string; format: FigureFormat }
+  /** A line of words across the row, no lines (the admin split's note, ADMIN_SPLIT_ROWS). */
+  | { kind: 'note'; label: string };
 
 const B: TemplateRow = { kind: 'blank' };
 const blanks = (n: number): TemplateRow[] => Array.from({ length: n }, () => B);
@@ -246,6 +252,140 @@ export const TEMPLATE_ROW_OF: readonly number[] = TEMPLATE_ROWS.map((_, i) =>
   (i + 1 <= INSERTED_AFTER_TEMPLATE_ROW ? i + 1 : i + 1 === INSERTED_AFTER_TEMPLATE_ROW + 1 ? INSERTED_AFTER_TEMPLATE_ROW : i));
 export const isInsertedRow = (i: number) => i + 1 === INSERTED_AFTER_TEMPLATE_ROW + 1;
 
+// ============================================================================
+// THE ADMIN SPLIT — New-version market rooms only (utils/fixedAdmin
+// showsAdminSplit), where part of each line's admin is fixed. The statement's
+// rows there are ADMIN_SPLIT_ROWS: TEMPLATE_ROWS with General Admin Expense
+// replaced by its Fixed and Variable parts and their total (the row the single
+// line was, under a new label, "% of Premium" under it as before), and the second
+// blank row under Operating Ratio carrying the note. Every other row is
+// TEMPLATE_ROWS' own, its lines its own (the three admin rows take General Admin
+// Expense's, the note the blank's, which has none). Current rooms, single player
+// and Test player keep TEMPLATE_ROWS, which the template gate holds to the file.
+// ============================================================================
+export const ADMIN_FIXED_LABEL = 'General Admin Expense — Fixed';
+export const ADMIN_VARIABLE_LABEL = 'General Admin Expense — Variable';
+export const ADMIN_TOTAL_LABEL = 'Total General Admin Expense';
+export const FIXED_ADMIN_NOTE = 'Fixed admin doesn\'t shrink when your book does.';
+const ADMIN_ROW = TEMPLATE_ROWS.findIndex(r => r.kind === 'figure' && r.key === 'admin');
+/** The note's row: the second blank under Operating Ratio (the first closes the table's box). */
+const NOTE_ROW = TEMPLATE_ROWS.findIndex(r => r.kind === 'figure' && r.key === 'operatingRatio') + 2;
+export const ADMIN_SPLIT_ROWS: readonly TemplateRow[] = [
+  ...TEMPLATE_ROWS.slice(0, ADMIN_ROW),
+  F(ADMIN_FIXED_LABEL, 'adminFixed', 'dollars'),
+  F(ADMIN_VARIABLE_LABEL, 'adminVariable', 'dollars'),
+  F(ADMIN_TOTAL_LABEL, 'admin', 'dollars'),
+  ...TEMPLATE_ROWS.slice(ADMIN_ROW + 1, NOTE_ROW),
+  { kind: 'note', label: FIXED_ADMIN_NOTE },
+  ...TEMPLATE_ROWS.slice(NOTE_ROW + 1),
+];
+/** Each ADMIN_SPLIT_ROWS row's TEMPLATE_ROWS row: the three admin rows General Admin Expense's, the note the blank's. */
+const SPLIT_STANDARD_ROW: readonly number[] = ADMIN_SPLIT_ROWS.map((_, i) => (i < ADMIN_ROW ? i : i <= ADMIN_ROW + 2 ? ADMIN_ROW : i - 2));
+// ============================================================================
+// THE POOL'S UNDERWRITING, LINE BY LINE — a pool writing Property beside WC or
+// GL. Its exposures are in two units (payroll and building value), so they
+// cannot be added, and the pool's one set of Underwriting rows used to read "—"
+// in every column, the history years included. Its Pool view repeats the
+// Underwriting rows once per line instead, each under the line's name with the
+// line's own figures — the same figures its line view shows. Every other row is
+// the layout's own. A pool whose lines share a unit keeps the one set, summed.
+// ============================================================================
+/** The Underwriting rows' keys, Written Exposures through % Change Over Prior. */
+export const UNDERWRITING_KEYS = ['exposure', 'exposureChange', 'newBusiness', 'renewal', 'retained', 'rate', 'rateChange'] as const;
+/** A per-line Underwriting row's key: the template's key and the line, "exposure@WC". */
+export const lineKey = (key: string, line: CoverageLine) => `${key}@${line}`;
+/** A row key without its line: "exposure@WC" -> "exposure". */
+export const baseKey = (key: string) => key.split('@')[0];
+
+// Each layout's row i as its TEMPLATE_ROWS row; a layout not listed is TEMPLATE_ROWS' own.
+const LAYOUT_STANDARD = new Map<readonly TemplateRow[], readonly number[]>([[ADMIN_SPLIT_ROWS, SPLIT_STANDARD_ROW]]);
+/** Row i of a layout (TEMPLATE_ROWS, ADMIN_SPLIT_ROWS or a per-line pool's) as its TEMPLATE_ROWS row, for its section and its lines. */
+export const standardRowOf = (i: number, rows: readonly TemplateRow[] = TEMPLATE_ROWS): number =>
+  LAYOUT_STANDARD.get(rows)?.[i] ?? i;
+
+const perLineLayouts = new Map<string, readonly TemplateRow[]>();
+const perLineBase = new Map<readonly TemplateRow[], readonly TemplateRow[]>();
+// A layout with Property's Current Rate row in its own unit, and the layout it relabels (withPropertyRateUnit).
+const propertyUnitSource = new Map<readonly TemplateRow[], readonly TemplateRow[]>();
+const propertyUnitLayouts = new Map<string, readonly TemplateRow[]>();
+/** The layout a statement's rows were built on: TEMPLATE_ROWS or ADMIN_SPLIT_ROWS, a per-line pool's included. */
+export const baseLayoutOf = (rows: readonly TemplateRow[]): readonly TemplateRow[] => {
+  const src = propertyUnitSource.get(rows) ?? rows;
+  return perLineBase.get(src) ?? src;
+};
+/** Whether a statement's rows are a per-line pool's (perLineUnderwritingRows). */
+export const isPerLineLayout = (rows: readonly TemplateRow[]): boolean => perLineBase.has(propertyUnitSource.get(rows) ?? rows);
+
+/** Property's Current Rate row's label: the rate per $100,000 of TIV (utils/rateDisplay). */
+export const PROPERTY_RATE_LABEL = `Current Rate ${rateUnitLabel('Property')}`;
+
+/**
+ * THE STATEMENT'S UNITS LINE, under its title on the screen and in the PDF's
+ * page header: rates per $100 of exposure, and where Property's Current Rate is
+ * shown (its own statement, or the Pool's Property rows) per $100,000 of TIV.
+ */
+export const STATEMENT_UNITS_TEXT = 'Dollars in thousands. Exposure in $M; rates per $100 of exposure.';
+export function statementUnitsText(ts: Pick<TemplateStatement, 'scope' | 'rows'>): string {
+  const tiv = ts.rows.find(r => r.kind === 'figure' && r.format === 'rateTiv');
+  if (!tiv || tiv.kind !== 'figure') return STATEMENT_UNITS_TEXT;
+  // Its plain 'rate' row: every rate on it is Property's (its own statement, or a Property-only pool).
+  return tiv.key === 'rate'
+    ? `Dollars in thousands. Exposure in $M; rates ${rateUnitLabel('Property')}.`
+    : `Dollars in thousands. Exposure in $M; rates per $100 of exposure, Property's ${rateUnitLabel('Property')}.`;
+}
+/**
+ * THE LAYOUT `rows` WITH PROPERTY'S CURRENT RATE ROW IN ITS OWN UNIT — display
+ * only: the row whose key is in `keys` ('rate' on a Property statement, or
+ * 'rate@Property' on a per-line pool's) labelled per $100,000 of TIV and shown
+ * to the cent ('rateTiv'); its figures are the engine's per-$100 rate x 1,000.
+ * Every other row is the layout's own, and the copy stands on the same
+ * template rows (LAYOUT_STANDARD), so borders, All Years and pages are
+ * unchanged. One array per (layout, keys), known by identity like the others.
+ */
+function withPropertyRateUnit(rows: readonly TemplateRow[], keys: readonly string[]): readonly TemplateRow[] {
+  const id = `${[...perLineLayouts.entries()].find(([, v]) => v === rows)?.[0] ?? (rows === ADMIN_SPLIT_ROWS ? 'split' : 'template')}|${keys.join(',')}`;
+  const known = propertyUnitLayouts.get(id);
+  if (known) return known;
+  const out = rows.map(r => (r.kind === 'figure' && keys.includes(r.key)
+    ? { ...r, label: PROPERTY_RATE_LABEL, format: 'rateTiv' as const } : r));
+  LAYOUT_STANDARD.set(out, LAYOUT_STANDARD.get(rows) ?? rows.map((_, i) => i));
+  propertyUnitSource.set(out, rows);
+  propertyUnitLayouts.set(id, out);
+  return out;
+}
+/**
+ * The layout `base` (TEMPLATE_ROWS or ADMIN_SPLIT_ROWS) with its Underwriting
+ * rows repeated per line: each line's name as a heading, then the rows Written
+ * Exposures through % Change Over Prior, keyed per line (lineKey), a blank
+ * between lines. Each row takes its template row's lines; a line's heading and
+ * the blank after it take the blank above Written Exposures'. One array per
+ * (base, lines), so a layout is known by identity, as ADMIN_SPLIT_ROWS is.
+ */
+export function perLineUnderwritingRows(base: readonly TemplateRow[], lines: readonly CoverageLine[]): readonly TemplateRow[] {
+  const id = `${base === ADMIN_SPLIT_ROWS ? 'split' : 'template'}|${lines.join(',')}`;
+  const known = perLineLayouts.get(id);
+  if (known) return known;
+  const first = base.findIndex(r => r.kind === 'figure' && r.key === 'exposure');
+  const last = base.findIndex(r => r.kind === 'figure' && r.key === 'rateChange');
+  const std = (i: number) => standardRowOf(i, base);
+  const rows: TemplateRow[] = [], map: number[] = [];
+  const push = (r: TemplateRow, s: number) => { rows.push(r); map.push(s); };
+  for (let i = 0; i < first; i++) push(base[i], std(i));
+  lines.forEach((line, n) => {
+    if (n > 0) push(B, std(first - 1));
+    push({ kind: 'heading', label: lineDisplayName(line) }, std(first - 1));
+    for (let i = first; i <= last; i++) {
+      const r = base[i];
+      push(r.kind === 'figure' ? { ...r, key: lineKey(r.key, line) } : r, std(i));
+    }
+  });
+  for (let i = last + 1; i < base.length; i++) push(base[i], std(i));
+  perLineLayouts.set(id, rows);
+  perLineBase.set(rows, base);
+  LAYOUT_STANDARD.set(rows, map);
+  return rows;
+}
+
 export interface LabelChange { templateRow: number; from: string; to: string; why: string }
 /** Every column-B text the statement changes, by the template row it stands on (1-based). */
 export const LABEL_CHANGES: readonly LabelChange[] = [
@@ -272,7 +412,7 @@ const FIRST_ALL_YEARS_ROW = TEMPLATE_ROWS.findIndex(r => r.kind === 'title' && r
  * Underwriting) leave C and I blank, their lines kept, so every table's box is
  * the same seven columns wide and the years line up down the page.
  */
-export const hasAllYears = (i: number): boolean => i > FIRST_ALL_YEARS_ROW;
+export const hasAllYears = (i: number, rows: readonly TemplateRow[] = TEMPLATE_ROWS): boolean => standardRowOf(i, rows) > FIRST_ALL_YEARS_ROW;
 export const showsPrior = hasAllYears;
 
 /** The Reinsurance blocks' names, which head their blocks in bold in the label column. */
@@ -288,8 +428,8 @@ const BLANK_FIRST_YEAR = new Set(['exposureChange', 'rateChange']);
  */
 export function shownFigure(row: TemplateRow, i: number, k: number, ts: TemplateStatement): Figure | undefined {
   if (row.kind !== 'figure') return undefined;
-  if (k === 0 && !showsPrior(i)) return undefined;
-  if (k === 1 && BLANK_FIRST_YEAR.has(row.key)) return undefined;
+  if (k === 0 && !showsPrior(i, ts.rows)) return undefined;
+  if (k === 1 && BLANK_FIRST_YEAR.has(baseKey(row.key))) return undefined;
   return ts.figures[row.key][k];
 }
 
@@ -299,9 +439,9 @@ export function shownFigure(row: TemplateRow, i: number, k: number, ts: Template
  * row above's), with column I given column H's lines in the first three
  * sections, which have no All Years, so every table's box is the same width.
  */
-export function cellBorders(i: number, c: number): string {
-  const t = TEMPLATE_BORDERS[TEMPLATE_ROW_OF[i] - 1];
-  if (c === 9 && !hasAllYears(i)) return t[7];
+export function cellBorders(i: number, c: number, rows: readonly TemplateRow[] = TEMPLATE_ROWS): string {
+  const t = TEMPLATE_BORDERS[TEMPLATE_ROW_OF[standardRowOf(i, rows)] - 1];
+  if (c === 9 && !hasAllYears(i, rows)) return t[7];
   return t[c - 1];
 }
 /**
@@ -311,7 +451,7 @@ export function cellBorders(i: number, c: number): string {
  * is BLANK there (undefined).
  */
 export function allYearsCell(row: TemplateRow, i: number, ts: TemplateStatement): Figure | undefined {
-  if (row.kind !== 'figure' || row.format !== 'dollars' || !hasAllYears(i)) return undefined;
+  if (row.kind !== 'figure' || row.format !== 'dollars' || !hasAllYears(i, ts.rows)) return undefined;
   const xs = ts.figures[row.key].filter((x): x is number => x !== null);
   return xs.length === 0 ? null : xs.reduce((t, x) => t + x, 0);
 }
@@ -334,6 +474,8 @@ export interface TemplateStatement {
   years: number[];
   /** Keyed by TemplateRow.key: Prior, then the five years. Dollars are DOLLARS here; the page and the file show thousands. */
   figures: Record<string, Figure[]>;
+  /** Its rows: TEMPLATE_ROWS, or ADMIN_SPLIT_ROWS in a New-version market room (showsAdminSplit). Row i is the file's row i + 1. */
+  rows: readonly TemplateRow[];
 }
 
 /** The statement's units: dollars in thousands, the same as the statement has always shown. */
@@ -430,6 +572,22 @@ export function buildTemplateStatement(gs: GameState, scope: LineView, asOfYear?
   figures.lossLaePct = sixOf(op, 'Loss & LAE Ratio');
   figures.admin = sixOf(op, 'General Admin Expense');
   figures.riskControl = sixOf(op, 'Additional Admin Expense (risk control)');
+  // THE ADMIN SPLIT (New-version market rooms): Fixed as the engine books it
+  // (utils/fixedAdmin, before the overrun), Variable the rest of the admin
+  // booked, so the two add to General Admin Expense exactly; Prior is the years
+  // rolled out, summed. A history year shows year 1's fixed admin stepped back
+  // 3% a year — display only — and no figure before year 1 is played. Year 1 is
+  // read from the whole game, not cut at the as-of year, so a history year
+  // splits alike in every view.
+  const split = showsAdminSplit(gs);
+  if (split) {
+    const game = [...(gs.earlyPreGameHistory ?? []), ...(gs.priorHistory ?? []), ...gs.lockedResults];
+    const fixedOf = (r: ResultSet) => fixedAdminOf(gs, r, scope, game);
+    const priors = rolled.map(fixedOf);
+    figures.adminFixed = [figures.admin[0] === null || priors.some(x => x === null) ? null : priors.reduce((t, x) => t! + x!, 0),
+      ...window.map((r, k) => (figures.admin[k + 1] === null ? null : fixedOf(r)))];
+    figures.adminVariable = zip(figures.admin, figures.adminFixed, (a, f) => a - f);
+  }
   // Each admin row's own share of Written Premium (the template's one "% of Premium" covered both).
   figures.adminPct = zip(figures.admin, figures.premium, ratio);
   figures.otherAdminPct = zip(figures.riskControl, figures.premium, ratio);
@@ -468,58 +626,80 @@ export function buildTemplateStatement(gs: GameState, scope: LineView, asOfYear?
   // Read off each line's own result. At pool scope a figure is the lines' sum —
   // only where their exposures are in one unit: WC and GL share the payroll base
   // ($M of payroll); Property's is building value ($M of TIV), so a pool writing
-  // Property beside WC or GL shows "—" in every row here (exposures, their
-  // change, new and renewal business, retained %, and the rate per $100 of
-  // exposure and its change). A pool of Property alone is in one unit, and sums.
-  const uwLines: CoverageLine[] = scope === 'pool' ? gs.setup.activeLines : [scope];
+  // Property beside WC or GL cannot sum them and shows its Underwriting line by
+  // line instead (below). A pool of Property alone is in one unit, and sums.
   const unitOf = (l: CoverageLine) => (l === 'Property' ? 'TIV' : 'payroll');
-  const addable = new Set(uwLines.map(unitOf)).size <= 1;
   const prevOf = (r: ResultSet): ResultSet | undefined => full[full.indexOf(r) - 1];
-  const lineSum = (r: ResultSet | undefined, f: (x: LineResultSet) => number | undefined): Figure => {
-    if (!r || !addable) return null;
-    let sum = 0;
-    for (const l of uwLines) {
-      const x = r.byLine[l];
-      const v = x ? f(x) : undefined;
-      if (v === undefined || !Number.isFinite(v)) return null;
-      sum += v;
+  /** The seven Underwriting rows for these lines, summed — lines that share a unit. */
+  const underwriting = (uwLines: CoverageLine[]): Record<typeof UNDERWRITING_KEYS[number], Figure[]> => {
+    const addable = new Set(uwLines.map(unitOf)).size <= 1;
+    const lineSum = (r: ResultSet | undefined, f: (x: LineResultSet) => number | undefined): Figure => {
+      if (!r || !addable) return null;
+      let sum = 0;
+      for (const l of uwLines) {
+        const x = r.byLine[l];
+        const v = x ? f(x) : undefined;
+        if (v === undefined || !Number.isFinite(v)) return null;
+        sum += v;
+      }
+      return sum;
+    };
+    const exposureAt = (r?: ResultSet) => lineSum(r, x => x.writtenExposure);
+    // One line's rate is its own; a pool's (lines in one unit) is weighted by each line's exposure.
+    // Per $100, the engine's figure: % Change Over Prior is worked from it, so it does not move.
+    const rateAt = (r?: ResultSet): Figure => {
+      const w = lineSum(r, x => (x.finalRatePer100 ?? x.ratePer100) * x.writtenExposure), e = exposureAt(r);
+      return w === null || e === null ? null : ratio(w, e);
+    };
+    // The Current Rate row, in the lines' display unit (utils/rateDisplay): Property's
+    // per $100,000 of TIV, the engine's per-$100 rate x 1,000. Lines summed share a unit.
+    const shownRateAt = (r?: ResultSet): Figure => {
+      const v = rateAt(r);
+      return v === null ? null : displayRate(uwLines[0], v);
+    };
+    const lastRolled = rolled.at(-1);
+    const pointRow = (f: (r?: ResultSet) => Figure): Figure[] => [f(lastRolled), ...window.map(r => f(r))];
+    const changeRow = (f: (r?: ResultSet) => Figure): Figure[] => pointRow(r => {
+      const a = f(r), b = r ? f(prevOf(r)) : null;
+      return a === null || b === null ? null : ratio(a, b) === null ? null : a / b - 1;
+    });
+    const flowRow = (f: (r?: ResultSet) => Figure): Figure[] => {
+      const xs = rolled.map(r => f(r));
+      return [xs.length === 0 || xs.some(x => x === null) ? null : xs.reduce<number>((t, x) => t + x!, 0), ...window.map(r => f(r))];
+    };
+    // Retained %: the business renewed over LAST year's written exposures. Prior's is
+    // over every year in it that has a year before it — the first year the pool has
+    // (2021) has none.
+    const renewedOver = (rs: ResultSet[]): Figure => {
+      const ok = rs.filter(r => prevOf(r) !== undefined);
+      if (ok.length === 0) return null;
+      const ren = ok.map(r => lineSum(r, x => x.renewalExposure)), base = ok.map(r => exposureAt(prevOf(r)));
+      if ([...ren, ...base].some(x => x === null)) return null;
+      return ratio(ren.reduce<number>((t, x) => t + x!, 0), base.reduce<number>((t, x) => t + x!, 0));
+    };
+    return {
+      exposure: pointRow(exposureAt),
+      exposureChange: changeRow(exposureAt),
+      newBusiness: flowRow(r => lineSum(r, x => x.newBusinessExposure)),
+      renewal: flowRow(r => lineSum(r, x => x.renewalExposure)),
+      retained: [renewedOver(rolled), ...window.map(r => renewedOver([r]))],
+      rate: pointRow(shownRateAt),
+      rateChange: changeRow(rateAt),
+    };
+  };
+  // ⚠ A POOL WHOSE LINES ARE IN TWO UNITS (Property beside WC or GL) shows its
+  // Underwriting line by line (perLineUnderwritingRows), each line's rows its
+  // own figures; it used to show one set of rows, "—" in every column.
+  const poolLines = gs.setup.activeLines;
+  const perLine = scope === 'pool' && new Set(poolLines.map(unitOf)).size > 1;
+  if (perLine) {
+    for (const l of poolLines) {
+      const uw = underwriting([l]);
+      for (const k of UNDERWRITING_KEYS) figures[lineKey(k, l)] = uw[k];
     }
-    return sum;
-  };
-  const exposureAt = (r?: ResultSet) => lineSum(r, x => x.writtenExposure);
-  const rateOf = (x: LineResultSet) => x.finalRatePer100 ?? x.ratePer100;
-  // One line's rate is its own; the pool's (payroll lines only) is weighted by each line's exposure.
-  const rateAt = (r?: ResultSet): Figure => {
-    const w = lineSum(r, x => rateOf(x) * x.writtenExposure), e = exposureAt(r);
-    return w === null || e === null ? null : ratio(w, e);
-  };
-  const lastRolled = rolled.at(-1);
-  const pointRow = (f: (r?: ResultSet) => Figure): Figure[] => [f(lastRolled), ...window.map(r => f(r))];
-  const changeRow = (f: (r?: ResultSet) => Figure): Figure[] => pointRow(r => {
-    const a = f(r), b = r ? f(prevOf(r)) : null;
-    return a === null || b === null ? null : ratio(a, b) === null ? null : a / b - 1;
-  });
-  const flowRow = (f: (r?: ResultSet) => Figure): Figure[] => {
-    const xs = rolled.map(r => f(r));
-    return [xs.length === 0 || xs.some(x => x === null) ? null : xs.reduce<number>((t, x) => t + x!, 0), ...window.map(r => f(r))];
-  };
-  figures.exposure = pointRow(exposureAt);
-  figures.exposureChange = changeRow(exposureAt);
-  figures.newBusiness = flowRow(r => lineSum(r, x => x.newBusinessExposure));
-  figures.renewal = flowRow(r => lineSum(r, x => x.renewalExposure));
-  // Retained %: the business renewed over LAST year's written exposures. Prior's is
-  // over every year in it that has a year before it — the first year the pool has
-  // (2021) has none.
-  const renewedOver = (rs: ResultSet[]): Figure => {
-    const ok = rs.filter(r => prevOf(r) !== undefined);
-    if (ok.length === 0) return null;
-    const ren = ok.map(r => lineSum(r, x => x.renewalExposure)), base = ok.map(r => exposureAt(prevOf(r)));
-    if ([...ren, ...base].some(x => x === null)) return null;
-    return ratio(ren.reduce<number>((t, x) => t + x!, 0), base.reduce<number>((t, x) => t + x!, 0));
-  };
-  figures.retained = [renewedOver(rolled), ...window.map(r => renewedOver([r]))];
-  figures.rate = pointRow(rateAt);
-  figures.rateChange = changeRow(rateAt);
+  } else {
+    Object.assign(figures, underwriting(scope === 'pool' ? poolLines : [scope]));
+  }
 
   // --- Program-year blocks: Program Year Totals - Net, and Gross / Ceded / Net --
   const block = (prefix: string, s: StatementSection) => {
@@ -592,7 +772,7 @@ export function buildTemplateStatement(gs: GameState, scope: LineView, asOfYear?
   // every year's settlement differences so far (settledCase, below).
   const seed = marketSeedOf(gs.instance);
   const settled = columnsZero(1 + windowYears.length).map(() => 0);
-  for (const l of uwLines) {
+  for (const l of (scope === 'pool' ? poolLines : [scope])) {
     const valued = full.map(r => programYearsOf(gs, l, r));
     const settledBefore = new Map<number, number>();
     for (let k = 1; k < full.length; k++) {
@@ -632,6 +812,12 @@ export function buildTemplateStatement(gs: GameState, scope: LineView, asOfYear?
   figures['cy.ibnr'] = cy(c => c.ibnr);
   figures['cy.incurred'] = cy(c => c.incurred);
 
+  /** Property's Current Rate row in its own unit, where the statement shows Property's rate. */
+  const propertyRateRows = (rows: readonly TemplateRow[]): readonly TemplateRow[] => {
+    if (perLine) return poolLines.includes('Property') ? withPropertyRateUnit(rows, [lineKey('rate', 'Property')]) : rows;
+    const lines = scope === 'pool' ? poolLines : [scope];
+    return lines.length > 0 && lines.every(l => l === 'Property') ? withPropertyRateUnit(rows, ['rate']) : rows;
+  };
   return {
     scope,
     scopeName: scope === 'pool' ? 'Pool' : lineDisplayName(scope),
@@ -639,6 +825,7 @@ export function buildTemplateStatement(gs: GameState, scope: LineView, asOfYear?
     columns: ['Prior', ...window.map(r => `${r.calendarYear}`)],
     years: window.map(r => r.calendarYear),
     figures,
+    rows: propertyRateRows(perLine ? perLineUnderwritingRows(split ? ADMIN_SPLIT_ROWS : TEMPLATE_ROWS, poolLines) : split ? ADMIN_SPLIT_ROWS : TEMPLATE_ROWS),
   };
 }
 
@@ -660,7 +847,7 @@ export function settlementDraw(gameSeed: number, yearNumber: number, line: Cover
 export function noFigureRows(ts: TemplateStatement): string[] {
   const out: string[] = [];
   let section = '';
-  TEMPLATE_ROWS.forEach((r, i) => {
+  ts.rows.forEach((r, i) => {
     if (r.kind === 'title') section = r.label.trim();
     if (r.kind === 'header' && r.label.trim()) section = section.startsWith('Reinsurance') ? `Reinsurance ${r.label.trim()}` : section;
     if (r.kind !== 'figure') return;
@@ -679,6 +866,7 @@ export function figureText(x: Figure, format: FigureFormat): string {
     case 'ratio': return neg(x.toFixed(2).replace(/^-(0\.00)$/, '$1'));
     case 'exposure': return neg(Math.abs(x) < 0.05 ? '0.0' : x.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
     case 'rate': return neg(x.toFixed(3).replace(/^-(0\.000)$/, '$1'));
+    case 'rateTiv': return neg(x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/^-(0\.00)$/, '$1'));
   }
 }
 

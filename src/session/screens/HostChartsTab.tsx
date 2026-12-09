@@ -82,12 +82,8 @@ import { LINE_FULL_NAME } from '../../utils/lineDisplay';
 import { formatCurrency, formatMillions } from '../../utils/formatters';
 import type { CoverageLine, LineView } from '../../types/simulation';
 import { teamLabel, type RoomView, type TeamYearFigures, type TeamView } from '../index';
-import type { StoredMarketYear } from '../contract';
-import { drawableShocks } from '../shockDraw';
+import { hostShockLabel } from '../../utils/shockLosses';
 
-// ⚠ THE HOST'S OWN SHORTER LABEL, NOT THE PLAYER-FACING eventName — same
-// source GameRulesFields' schedule picker reads a shock's name from.
-const SCHEDULABLE_SHOCKS = drawableShocks();
 
 const LINE_ORDER: CoverageLine[] = ['WC', 'GL', 'Property'];
 
@@ -152,7 +148,7 @@ interface Metric {
   title: string;
   note: string;
   /** Where the value comes from: a year's own figures, or the developed column. */
-  source: 'figures' | 'developed' | 'market';
+  source: 'figures' | 'developed';
   pick: (f: TeamYearFigures) => number;
   format: (v: number) => string;
   /** Money quantities anchor at zero; a member count does not. */
@@ -233,24 +229,6 @@ const METRICS: Metric[] = [
   },
 ];
 
-/**
- * MARKET COMPETITION — THE HOST'S BOOK RISK LINE (RoomView.marketByYear, host
- * only). The factor each year played at: it multiplies the team's losses. Not a
- * posted figure — the server's own market step. On the pool view, the lines'
- * factors weighted by their books after the moves. Shown only in a room with the
- * market on.
- */
-const BOOK_RISK_METRIC: Metric = {
-  id: 'bookRisk',
-  title: 'Book risk',
-  note: 'market step · bookRisk',
-  subtitle: 'How risky each book is against an average one (1.00), after members moved. It multiplies the year\'s losses and fades halfway back each year.',
-  source: 'market',
-  pick: () => 1,   // unused on this source
-  format: v => v.toFixed(3),
-  anchorZero: false,
-  zeroRule: false,
-};
 
 // ---------------------------------------------------------------- series
 
@@ -272,8 +250,6 @@ interface TeamSeries {
    * the frozen series and draw the as-booked chart twice.
    */
   developed: Map<number, number>;
-  /** MARKET COMPETITION: year -> the book risk the year played at. Empty with the market off. */
-  market: Map<number, number>;
 }
 
 /**
@@ -286,19 +262,9 @@ interface TeamSeries {
 // column is the one posted AT that year: every post is kept, never rewritten.
 function seriesFor(
   team: TeamView, color: string, view: LineView, years: number[], lastShown: number,
-  marketByYear?: Record<string, StoredMarketYear>,
 ): TeamSeries {
   if (view !== 'pool' && !team.lines.includes(view)) {
-    return { team, color, state: { kind: 'absent' }, byYear: new Map(), developed: new Map(), market: new Map() };
-  }
-  const market = new Map<number, number>();
-  for (const y of years) {
-    if (y < 1 || y > lastShown) continue;
-    const r = marketByYear?.[String(y)]?.result[team.name];
-    if (!r) continue;
-    const lines = (view === 'pool' ? team.lines : [view]).filter(l => r[l]);
-    const w = lines.reduce((t, l) => t + r[l]!.bookAfter, 0);
-    if (lines.length > 0 && w > 0) market.set(y, lines.reduce((t, l) => t + r[l]!.bookRisk * r[l]!.bookAfter, 0) / w);
+    return { team, color, state: { kind: 'absent' }, byYear: new Map(), developed: new Map() };
   }
   const byYear = new Map<number, TeamYearFigures>();
   for (const y of years) {
@@ -331,7 +297,6 @@ function seriesFor(
     state: drawn.length === 0 ? { kind: 'silent' } : { kind: 'drawn', years: drawn },
     byYear,
     developed,
-    market,
   };
 }
 
@@ -410,7 +375,6 @@ const WIDE_RIGHT = 160, NARROW_RIGHT = 16;
  */
 function pointsOf(metric: Metric, s: TeamSeries): Map<number, number> {
   if (metric.source === 'developed') return s.developed;
-  if (metric.source === 'market') return s.market;
   const out = new Map<number, number>();
   for (const [yr, f] of s.byYear) out.set(yr, metric.pick(f));
   return out;
@@ -422,8 +386,8 @@ interface ChartProps {
   years: number[];
   /** Imposed when this chart shares a scale with another; otherwise its own. */
   domain?: { lo: number; hi: number; ticks: number[] };
-  /** A scheduled shock's host-facing name(s), by the year it fired. Years with no entry show none. */
-  shockLabelByYear: Map<number, string>;
+  /** The scheduled shocks' ids ('#5'), by the year each fired. Years with no entry show none. */
+  shockLabelByYear: Map<number, string[]>;
 }
 
 function LineChart({ metric, series, years, domain, shockLabelByYear }: ChartProps) {
@@ -577,22 +541,26 @@ function LineChart({ metric, series, years, domain, shockLabelByYear }: ChartPro
           )}
 
           <line x1={M.left} x2={M.left + PLOT_W} y1={M.top + PLOT_H} y2={M.top + PLOT_H} stroke="#e2e8f0" strokeWidth={1} />
+          {/* data-axis="year": what a driver reads a year's label by — never its
+              y, which moved when the shock names took the row under it. */}
           {years.filter(showYearLabel).map(yr => (
-            <text key={yr} x={x(yr)} y={H - 34} textAnchor="middle" className="fill-slate-400" fontSize={10}>
+            <text key={yr} x={x(yr)} y={H - 34} textAnchor="middle" className="fill-slate-400" fontSize={10} data-axis="year">
               {yr}
             </text>
           ))}
           {years.map(yr => {
-            const shockLabel = shockLabelByYear.get(yr);
-            if (!shockLabel) return null;
-            // ⚠ TRUNCATED HARD, WITH THE FULL NAME IN A NATIVE <title> HOVER —
-            // a tick's own width is a fraction of the chart, nowhere near the
-            // legend's 160px margin the team labels get.
-            const shown = shockLabel.length > 14 ? shockLabel.slice(0, 13) + '…' : shockLabel;
+            const ids = shockLabelByYear.get(yr);
+            if (!ids) return null;
+            // ⚠ THE ID UNDER THE TICK, THE NAME IN THE EVENTS KEY ABOVE THE
+            // CHARTS (pr/shock-events-display). A tick's width is a fraction of
+            // the chart, so the name was cut at 13 characters ('Workers Comp
+            // L…'); the id fits every tick, the key gives each in full in the
+            // host's one format ('#5 Workers Comp Legislation'), and the hover
+            // says it again.
             return (
-              <text key={yr} x={x(yr)} y={H - 20} textAnchor="middle" className="fill-amber-600" fontSize={8}>
-                <title>{shockLabel}</title>
-                {shown}
+              <text key={yr} data-testid={`chart-shock-${yr}`} x={x(yr)} y={H - 20} textAnchor="middle" className="fill-amber-600" fontSize={9}>
+                <title>{ids.map(hostShockLabel).join(', ')}</title>
+                {ids.join(', ')}
               </text>
             );
           })}
@@ -701,7 +669,7 @@ export default function HostChartsTab({ room }: Props) {
     );
   }
 
-  const series = room.teams.map((t, i) => seriesFor(t, TEAM_COLORS[i % TEAM_COLORS.length], effectiveView, years, lastPlayable, room.marketByYear));
+  const series = room.teams.map((t, i) => seriesFor(t, TEAM_COLORS[i % TEAM_COLORS.length], effectiveView, years, lastPlayable));
   // A scheduled shock's host-facing name under the x-axis year it fired —
   // ScheduledShockSpec.yearNumber is the SAME year numbering the x-axis
   // already uses (0 = opening, 1..yearCount = played), so no offset here.
@@ -712,15 +680,17 @@ export default function HostChartsTab({ room }: Props) {
   // out a random draw before it happens, the same spoiler a locked year's own
   // results avoid elsewhere (knownYears.ts). A year with no posted results
   // yet shows no label, same as it shows no point on the line.
-  const shockLabelByYear = new Map<number, string>();
-  for (const s of room.shocks) {
+  const shockLabelByYear = new Map<number, string[]>();
+  const shocksShown: { id: string; yearNumber: number }[] = [];
+  for (const s of [...room.shocks].sort((a, b) => a.yearNumber - b.yearNumber)) {
     if (s.yearNumber > lastPlayable) continue;
-    const name = SCHEDULABLE_SHOCKS.find(e => e.id === s.shockId)?.name ?? s.shockId;
-    const existing = shockLabelByYear.get(s.yearNumber);
-    shockLabelByYear.set(s.yearNumber, existing ? `${existing}, ${name}` : name);
+    shockLabelByYear.set(s.yearNumber, [...(shockLabelByYear.get(s.yearNumber) ?? []), s.shockId]);
+    shocksShown.push({ id: s.shockId, yearNumber: s.yearNumber });
   }
-  // The book risk line joins the charts in a room with the market on.
-  const metrics = (room.market ?? 'off') !== 'off' ? [...METRICS, BOOK_RISK_METRIC] : METRICS;
+  // ⚠ NO BOOK RISK LINE. The host's chart of the market step's book risk was
+  // taken off the screen (pr/pool-share-average); the room still stores the
+  // market's results (RoomView.marketByYear), which the engine and replays use.
+  const metrics = METRICS;
 
   // ⚠ ONE DOMAIN ACROSS A SCALE GROUP, COMPUTED BEFORE ANY OF ITS CHARTS DRAWS.
   // The two loss charts are the same quantity at two valuations, so a reader
@@ -751,7 +721,7 @@ export default function HostChartsTab({ room }: Props) {
         ]}
         activeTab={effectiveView}
         onSelect={setView}
-        stickyTop={0}
+        stickyTop="var(--content-top, 0px)"
         zIndex={10}
       />
 
@@ -790,6 +760,19 @@ export default function HostChartsTab({ room }: Props) {
           </span>
         ))}
       </div>
+
+      {/* THE EVENTS KEY — each event the ticks mark, in full, in the host's one
+          format, with the year it fired (pr/shock-events-display). */}
+      {shocksShown.length > 0 && (
+        <p data-testid="charts-events" className="rounded-xl border border-amber-200 bg-amber-50 px-5 py-2 text-xs text-amber-800">
+          <span className="font-medium">Events:</span>{' '}
+          {shocksShown.map((s, i) => (
+            <span key={`${s.id}-${s.yearNumber}`} data-testid="charts-event">
+              {i > 0 && ' · '}{hostShockLabel(s.id)} (year {s.yearNumber})
+            </span>
+          ))}
+        </p>
+      )}
 
       {metrics.map(m => (
         <div key={m.id} className="relative">

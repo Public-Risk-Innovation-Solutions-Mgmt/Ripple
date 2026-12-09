@@ -95,23 +95,20 @@ async function nudge(page, label, presses) {
 const room = (page, code) => page.evaluate(c =>
   JSON.parse(localStorage.getItem('ripple.session.v1.room.' + c)), code);
 
-// The player's own record of one year's events, as text: the "Events so far"
-// panel on the Decisions page (EventNews' EventsPanel), its items for that
-// year. Parameterised because the year this driver cares about is whatever the
-// room says was drawn.
+// The player's own record of one year's events, as text: THE NEWS BANNER the year
+// brings (components/EventNews' EventNewsBanner, "News for <year>"), read right after
+// that year's advance, while it is the latest year.
 //
-// ⚠ REPOINTED FROM THE RESULT SPREADSHEET, WHICH THE TAB CLEANUP HIDES
-// (src/game/tabs.tsx HIDDEN_TABS) — as it was once repointed there from the
-// Results page. The panel reads the same results (yearEvents, by the year each
-// event began), so the check means what it meant: the drawn event is on the
-// player's own screen, in its own year and no other. It is the pool's, so no
-// line view can hide a Property event behind a WC tab. The room starts in 2027
-// (the host's default), so year n is calendar year 2026 + n.
-async function resultsYearText(page, year) {
-  await page.getByRole('button', { name: 'Decisions', exact: true }).click();
-  await page.waitForTimeout(600);
-  const items = await page.locator('[data-testid="events-panel-item"]').allInnerTexts();
-  return items.filter(t => t.trim().startsWith(String(2026 + year))).join(' | ');
+// ⚠ REPOINTED FROM "EVENTS SO FAR", WHICH IS REMOVED (pr/remove-events-so-far).
+// That list showed every past year's events on the Decisions page; the banner shows
+// the year just played. In a hosted game it is the only place a team's screen names
+// an event (the Year Walkthrough is hidden there), so the check reads it each year as
+// it happens: the drawn event is on the player's own screen, in its own year, and the
+// quiet year 1 names none. Read as "<data-year>|<text>", or '' with no banner.
+async function bannerText(page) {
+  const b = page.locator('[data-testid="event-news"]');
+  if (await b.count() === 0) return '';
+  return `${await b.getAttribute('data-year')}|${(await b.innerText()).replace(/\s+/g, ' ').trim()}`;
 }
 
 (async () => {
@@ -157,6 +154,25 @@ async function resultsYearText(page, year) {
     `Randomise drew a non-empty schedule the host can see — ${shown.length} entry/entries for a ${YEARS}-year game, none in year 1`);
   ok(await host.locator('[data-testid="shock-drawn-note"]').count() === 1, 'the host is told what the schedule was drawn from');
 
+  // ⚠ AN EVENT IN THE LAST YEAR PLAYED (pr/remove-events-so-far). The after-reload
+  // check reads the news banner the rebuilt game shows, which is the LAST played
+  // year's; a quiet year compares '' with '' and tests nothing. So when the draw
+  // leaves the last year played (max(3, drawn years), as PLAY below) quiet, the host
+  // adds Nuclear Verdict (#7) there — the setup's own Add, after the draw's checks
+  // above. The room-carries check below reads the host's list afresh, so it
+  // still holds the room to exactly what the host was shown.
+  const lastYear = Math.max(3, ...shownAttrs.map(a => Number(a.year)));
+  if (!shownAttrs.some(a => Number(a.year) === lastYear)) {
+    await host.selectOption('[data-testid="shock-id"]', '#7');
+    await host.fill('[data-testid="shock-year"]', String(lastYear));
+    await host.click('[data-testid="add-shock"]');
+    await host.waitForFunction(y => [...document.querySelectorAll('[data-testid="shock-list"] li')].some(li => li.getAttribute('data-shock-year') === String(y)), lastYear);
+    console.log(`  the draw left year ${lastYear} quiet: the host adds Nuclear Verdict (#7) there`);
+  }
+  shown.splice(0, shown.length, ...await host.$$eval('[data-testid="shock-list"] li', lis => lis.map(li => li.textContent.replace(/\s+/g, ' ').trim())));
+  shownAttrs.splice(0, shownAttrs.length, ...await host.$$eval('[data-testid="shock-list"] li',
+    lis => lis.map(li => ({ id: li.getAttribute('data-shock-id'), year: li.getAttribute('data-shock-year') }))));
+
   await host.click('[data-testid="create-room"]');
   await host.waitForSelector('[data-testid="room-code"]');
   const code = (await host.textContent('[data-testid="room-code"]')).trim();
@@ -199,6 +215,7 @@ async function resultsYearText(page, year) {
 
   const postedAt = {};
   const fcValues = [];
+  const bannerAt = {};
 
   for (let year = 1; year <= PLAY; year++) {
     await player.getByRole('button', { name: /Lock Program Year/ }).first().waitFor({ timeout: 120000 });
@@ -264,6 +281,8 @@ async function resultsYearText(page, year) {
 
     const rec = await room(host, code);
     postedAt[year] = JSON.parse(JSON.stringify(rec.teams[0].resultsByYear[String(year)]));
+    await player.waitForTimeout(800);
+    bannerAt[year] = await bannerText(player);
     console.log(`  year ${year}: fundingConfidence=${fcValues[year - 1]}  postedYear=${postedAt[year].yearNumber}  surplus=${postedAt[year].pool.endingSurplus.toFixed(2)}  lossRatio=${postedAt[year].pool.actualLossRatioPricingBasis.toFixed(4)}`);
   }
 
@@ -283,12 +302,14 @@ async function resultsYearText(page, year) {
   // event it is looking for until the room tells it.
   const namedBefore = [];
   for (const s of carried) {
-    const txt = await resultsYearText(player, s.yearNumber);
-    console.log(`  year ${s.yearNumber} before the reload: names ${JSON.stringify(eventName(s))} = ${txt.includes(eventName(s))} — read ${JSON.stringify(txt.slice(0, 160))}`);
-    namedBefore.push(txt.includes(eventName(s)));
+    const txt = bannerAt[s.yearNumber] || '';
+    const want = `${2026 + s.yearNumber}|`;
+    const named = txt.startsWith(want) && txt.includes(eventName(s));
+    console.log(`  year ${s.yearNumber} before the reload: the banner names ${JSON.stringify(eventName(s))} = ${named} — read ${JSON.stringify(txt.slice(0, 160))}`);
+    namedBefore.push(named);
   }
   ok(namedBefore.length > 0 && namedBefore.every(Boolean),
-    `BEFORE THE RELOAD each drawn event is named in its own year's results (${carried.map(s => `${eventName(s)} y${s.yearNumber}`).join('; ')})`);
+    `BEFORE THE RELOAD each drawn event is named in its own year's news banner (${carried.map(s => `${eventName(s)} y${s.yearNumber}`).join('; ')})`);
 
   // ⚠ READ ON THE POOL VIEW, BOTH TIMES. The header's surplus is the view's
   // (resultsStatement.topSurplus) since it was read off the statement, and the
@@ -335,19 +356,24 @@ async function resultsYearText(page, year) {
   ok((roomAfter.shocks || []).length > 0 && sameSchedule(roomAfter.shocks, carried),
     `AFTER THE RELOAD the room still carries the SAME schedule, entry for entry (${JSON.stringify(roomAfter.shocks)})`);
 
-  // ---- AND IT IS STILL ON THE PLAYER'S OWN SCREEN -------------------------
+  // ---- AND THE PLAYER'S OWN SCREEN AGREES ---------------------------------
   // The identities above would ALSO hold if both the first play and the rebuild
-  // had dropped the schedule. This is the check that separates the two.
-  const namedAfter = [];
-  for (const s of carried) namedAfter.push((await resultsYearText(player, s.yearNumber)).includes(eventName(s)));
-  ok(namedAfter.length > 0 && namedAfter.every(Boolean),
-    `AFTER THE RELOAD the player's results still name each drawn event in its own year — the rebuild did not drop the schedule`);
+  // had dropped the schedule; the banners read BEFORE the reload separate the two
+  // (each drawn event named in its own year, as the year was played), and the
+  // drawn years' results, rebuilt field for field, are those years. After the
+  // reload the banner the rebuilt game shows — the latest year's news — is the one
+  // shown before it — and that year has an event (see AN EVENT IN THE LAST YEAR
+  // PLAYED above), so the banner compared is never the empty one.
+  const bannerAfter = await bannerText(player);
+  const lastEvents = carried.filter(s => s.yearNumber === PLAY);
+  ok(lastEvents.length > 0 && bannerAt[PLAY].startsWith(`${2026 + PLAY}|`) && lastEvents.every(s => bannerAt[PLAY].includes(eventName(s))) && bannerAfter === bannerAt[PLAY],
+    `AFTER THE RELOAD the rebuilt game shows the same news banner for ${2026 + PLAY}, naming ${lastEvents.map(eventName).join(', ') || '(no event!)'}, as before it (${JSON.stringify((bannerAfter || '(none)').slice(0, 80))})`);
 
   // Year 1 is never drawn (shockDraw excludes it so every team makes one full
   // round of decisions first), so it is a negative control the drawer guarantees
   // rather than one this driver had to arrange.
-  const y1Text = await resultsYearText(player, 1);
-  ok(carried.every(s => !y1Text.includes(eventName(s))), 'and year 1 names none of them — each event fired in its own year only');
+  const y1Text = bannerAt[1] || '';
+  ok(carried.every(s => !y1Text.includes(eventName(s))), "and year 1's news names none of them — each event fired in its own year only");
   ok(rebuilt.pool.actualLossRatioPricingBasis === postedAt[PLAY].pool.actualLossRatioPricingBasis, 'rebuilt loss ratio matches too');
   ok(JSON.stringify(rebuilt) === JSON.stringify(postedAt[PLAY]), `the whole year-${PLAY} summary is identical, field for field`);
 

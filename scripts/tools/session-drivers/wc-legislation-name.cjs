@@ -9,8 +9,9 @@
 // setup and the host's setup, the Edit game panel's picker and its chips, and
 // the change history.
 // PLAYER-FACING — "Workers Compensation Legislation: Increased Medical Fee
-// Schedule": the news banner (with the new line on the medical fee schedule),
-// Events so far, and the Year Walkthrough's rows.
+// Schedule": the news banner (with the new line on the medical fee schedule)
+// and the Year Walkthrough's rows. ("Events so far" is removed,
+// pr/remove-events-so-far; the Decisions page is held to have no such list.)
 // And "WC Reform" shows on none of them.
 //
 // Test player: scenario 16, three lines, #5 in year 2; lock into 2028.
@@ -55,7 +56,7 @@ const bodyText = page => page.locator('body').innerText();
   await page.getByRole('button', { name: 'Test player', exact: true }).click();
   await page.waitForSelector('[data-testid="test-player-setup"]', { timeout: 20000 });
   const tpOpt = await optionText(page, '[data-testid="shock-id"]');
-  ok(tpOpt === `#5 — ${HOST_NAME}`, 'Test player setup: the picker names #5 "Workers Comp Legislation"', tpOpt);
+  ok(tpOpt === `#5 ${HOST_NAME}`, 'Test player setup: the picker names #5 "Workers Comp Legislation"', tpOpt);
   await page.selectOption('[data-testid="shock-id"]', '#5');
   await page.fill('[data-testid="shock-year"]', '2');
   await page.click('[data-testid="add-shock"]');
@@ -83,8 +84,10 @@ const bodyText = page => page.locator('body').innerText();
     'on Workers\' Compensation alone', (items[0] ?? '').split('Your lines affected:')[1]);
   await page.getByRole('button', { name: 'Decisions', exact: true }).first().click();
   await page.waitForTimeout(500);
-  const listed = (await page.locator('[data-testid="events-panel-item"]').allInnerTexts()).map(t => t.trim());
-  ok(listed.length === 1 && listed[0].startsWith(`2028 ${PLAYER_NAME}`), 'Events so far lists it in full', listed.join(' | '));
+  // ⚠ "EVENTS SO FAR" IS REMOVED (pr/remove-events-so-far): this once held that the
+  // list named it in full. Now: no such list on the Decisions page.
+  ok(await page.locator('[data-testid="events-panel"], [data-testid="events-panel-item"]').count() === 0 && !/Events so far/i.test(await bodyText(page)),
+    'Decisions page: no "Events so far" list');
   ok(!OLD.test(await bodyText(page)), 'Decisions page: no "WC Reform" anywhere');
 
   // The Year Walkthrough, 2028, Workers' Compensation: its rows name the event.
@@ -132,7 +135,7 @@ const bodyText = page => page.locator('body').innerText();
     await host.fill('[data-testid="expected-teams"]', '1');
     await host.uncheck('[data-testid="line-Property"]');
     const hOpt = await optionText(host, '[data-testid="shock-id"]');
-    ok(hOpt === `#5 — ${HOST_NAME}`, 'hosted setup: the host\'s picker names #5 "Workers Comp Legislation"', hOpt);
+    ok(hOpt === `#5 ${HOST_NAME}`, 'hosted setup: the host\'s picker names #5 "Workers Comp Legislation"', hOpt);
     await host.selectOption('[data-testid="shock-id"]', '#5');
     await host.fill('[data-testid="shock-year"]', '2');
     await host.click('[data-testid="add-shock"]');

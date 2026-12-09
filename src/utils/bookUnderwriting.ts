@@ -38,6 +38,7 @@ import {
   OPENING_BOOK_EXPOSURE, PRIOR_BOARD, PRIOR_HISTORY_YEARS, R_MODEL,
 } from '../data/pricingParameters';
 import { deriveSubRng } from './random';
+import { exposureTrendPerYear } from './marketModel';
 import type { CoverageLine, MarketLineInput } from '../types/simulation';
 import type { MemberMovementResult } from './membershipEngine';
 
@@ -113,10 +114,15 @@ export function preGameNewMembers(seed: number, line: CoverageLine, y: number): 
  * The pre-game book in year `y` (≤ 0): today's opening book in 2026, and each
  * earlier year the next year's book over (1 + that next year's New Members) —
  * so the history ends exactly on OPENING_BOOK_EXPOSURE whatever was drawn.
+ *
+ * A RESIDUAL MARKET ROOM (pr/residual-market; utils/marketModel): each earlier
+ * year is also over (1 + the line's exposure trend) — the members' own growth
+ * — so the history still ends on the 2026 book. 0 in Standard: unchanged.
  */
 export function preGameBook(line: CoverageLine, y: number, seed: number): number {
+  const g = exposureTrendPerYear(line);
   let book = OPENING_BOOK_EXPOSURE[line];
-  for (let k = 0; k > Math.max(FIRST_PRE_GAME_YEAR, Math.min(0, y)); k--) book /= 1 + preGameNewMembers(seed, line, k);
+  for (let k = 0; k > Math.max(FIRST_PRE_GAME_YEAR, Math.min(0, y)); k--) book /= (1 + preGameNewMembers(seed, line, k)) * (1 + g);
   return book;
 }
 
@@ -134,28 +140,35 @@ export function moveBook(
   /** The game seed — the pre-game's New Members are drawn on it (preGameNewMembers). Read only in the pre-game. */
   seed = 0,
 ): BookMovement {
-  if (market && !frozen) return moveBookByMarket(before, market, withdrawal);
+  // A RESIDUAL MARKET ROOM'S EXPOSURE TREND (pr/residual-market; utils/marketModel): every played year the
+  // book first grows from its own members by the line's trend — by the market or by the sliders alike, and
+  // with no new-business penalty (they are the team's own). 0 in Standard: the book moves exactly as before.
+  const g = frozen ? 0 : exposureTrendPerYear(line);
+  if (market && !frozen) return moveBookByMarket(before * (1 + g), market, withdrawal);
   // THE PRE-GAME GROWS INTO THE OPENING BOOK by the prior board's New Members, its growth new exposure at the penalty.
   if (frozen && yearNumber <= 0) {
     const after = preGameBook(line, yearNumber, seed);
     const prev = yearNumber > FIRST_PRE_GAME_YEAR ? preGameBook(line, yearNumber - 1, seed) : after;
-    const written = Math.max(0, after - prev);
+    // A Residual market room's history also grows by the exposure trend: that part is the members' own, not new.
+    const grownPrev = yearNumber > FIRST_PRE_GAME_YEAR ? prev * (1 + exposureTrendPerYear(line)) : prev;
+    const written = Math.max(0, after - grownPrev);
     return {
       before: prev, renewedOff: 0, withdrawn: 0, written, after, newShare: after > 0 ? written / after : 0,
       lossFactor: lossFactorOf(after - written, 0, written, after),
     };
   }
   if (frozen) return { before, renewedOff: 0, withdrawn: 0, written: 0, after: before, newShare: 0, lossFactor: 1 };
+  const grown = before * (1 + g);
   const a1 = nonRenewalShare(decisions.nonRenewal);
-  const renewedOff = before * a1;
-  const kept = before - renewedOff;
+  const renewedOff = grown * a1;
+  const kept = grown - renewedOff;
   const withdrawn = withdrawal ? kept * R_MODEL.memberWithdrawalReduction : 0;
   const renewing = kept - withdrawn;
   const room = Math.max(0, FULL_MARKET_EXPOSURE[line] - renewing);
-  const written = Math.min(room, before * newMembersShare(decisions.newMembers));
+  const written = Math.min(room, grown * newMembersShare(decisions.newMembers));
   const after = renewing + written;
   return {
-    before, renewedOff, withdrawn, written, after, newShare: after > 0 ? written / after : 0,
+    before: grown, renewedOff, withdrawn, written, after, newShare: after > 0 ? written / after : 0,
     lossFactor: lossFactorOf(renewing, NON_RENEWAL_LOSS_RELIEF * a1, written, after),
   };
 }
