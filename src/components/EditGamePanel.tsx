@@ -112,7 +112,12 @@ export function EditGamePanel({ lines, yearCount, startingYear, firstEditable, s
         <div className="mt-3 overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-xs text-slate-500">
+              {/* ⚠ UNWRAPPED, SAME REASON THE TWO TEAMS TABLES ARE — a known-
+                  short header label wrapping across two lines just to shrink
+                  into a narrow screen looks broken; scrolling the (already-
+                  overflow-x-auto'd) row is the box this table scrolls, not
+                  the page. */}
+              <tr className="whitespace-nowrap text-left text-xs text-slate-500">
                 <th className="py-1 pr-3 font-medium">Year</th>
                 {lines.map(l => <th key={l} className="py-1 pr-3 font-medium">{l} development</th>)}
                 <th className="py-1 font-medium">Shocks</th>

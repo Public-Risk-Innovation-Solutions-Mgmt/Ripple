@@ -74,7 +74,7 @@
 // are drawn.
 // ============================================================================
 
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { latestKnownRoomYear } from '../../utils/knownYears';
 import { BarChart3, Layers, HardHat, Scale, Building2, Maximize2, X } from 'lucide-react';
 import TabNav from '../../components/TabNav';
@@ -385,12 +385,24 @@ function niceScale(min: number, max: number, anchorZero: boolean): { lo: number;
 
 // ---------------------------------------------------------------- one chart
 
-// ⚠ right: 160 (was 118) — the end labels carry the team number now, "Team 1 | Bob's Pool".
-// ⚠ bottom: 50 (was 38) — room for a shock event's name under the year it
-// fired, below the year number row.
-const W = 760, H = 240, M = { top: 14, right: 160, bottom: 50, left: 74 };
-const PLOT_W = W - M.left - M.right;
-const PLOT_H = H - M.top - M.bottom;
+// ⚠ MEASURED, NOT A FIXED "DESIGN WIDTH" — this used to be a constant 760,
+// stretched to fit by CSS (`className="w-full"` over a fixed viewBox). That
+// scales every fontSize in lockstep with the container: fine on desktop,
+// illegible on a phone (a 10-unit label at a 340px-wide container is under
+// 5 real CSS px). Each LineChart instead measures its own rendered width
+// (ResizeObserver) and sets its viewBox to MATCH it 1:1, so a `fontSize={10}`
+// text node is always a real 10px, on any device — only the PLOT reflows.
+const DEFAULT_W = 760, H = 240;
+// ⚠ right: 160 (was 118) — the end labels carry the team number now, "Team 1
+// Bob's Pool". bottom: 50 (was 38) — room for a shock event's name under the
+// year it fired, below the year number row. Below NARROW_WIDTH there is no
+// room left of a readable team name once the plot itself means anything, so
+// the inline end labels are dropped rather than shrunk (NARROW_RIGHT) — the
+// shared `charts-legend` bar above every chart on this tab already names
+// every team, so losing the inline copy loses no identity.
+const NARROW_WIDTH = 480;
+const M_BASE = { top: 14, bottom: 50, left: 74 };
+const WIDE_RIGHT = 160, NARROW_RIGHT = 16;
 
 /**
  * What a chart plots for one team: a year (or ACCIDENT year) to a value. Drawn
@@ -416,6 +428,26 @@ interface ChartProps {
 
 function LineChart({ metric, series, years, domain, shockLabelByYear }: ChartProps) {
   const [hoverYear, setHoverYear] = useState<number | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(DEFAULT_W);
+  // `useLayoutEffect`, not `useEffect`: it measures before the browser
+  // paints, so the very first render already draws at the real width rather
+  // than flashing the DEFAULT_W guess for one frame.
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    setWidth(el.getBoundingClientRect().width || DEFAULT_W);
+    const ro = new ResizeObserver(entries => {
+      const w = entries[0]?.contentRect.width;
+      if (w) setWidth(w);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const narrow = width < NARROW_WIDTH;
+  const M = { ...M_BASE, right: narrow ? NARROW_RIGHT : WIDE_RIGHT };
+  const PLOT_W = width - M.left - M.right;
+  const PLOT_H = H - M.top - M.bottom;
 
   const drawn = series
     .filter(s => s.state.kind === 'drawn')
@@ -438,6 +470,11 @@ function LineChart({ metric, series, years, domain, shockLabelByYear }: ChartPro
   const x = (year: number) =>
     M.left + (years.length === 1 ? PLOT_W / 2 : ((year - years[0]) / (years[years.length - 1] - years[0])) * PLOT_W);
   const y = (v: number) => M.top + PLOT_H - ((v - lo) / (hi - lo)) * PLOT_H;
+  // ⚠ THINNED BY AVAILABLE WIDTH, NOT A FIXED STEP — at ~24px per label a
+  // long game's year numbers stop overlapping on any width, narrow phones
+  // included, without ever hiding the final year.
+  const yearLabelEvery = Math.max(1, Math.ceil(years.length / Math.max(1, Math.floor(PLOT_W / 24))));
+  const showYearLabel = (yr: number) => yr % yearLabelEvery === 0 || yr === years[years.length - 1];
 
   // ⚠ CONSECUTIVE RUNS, NOT ONE POLYLINE. A year missing in the middle ends the
   // run and starts a new one, so the gap stays a gap. Bridging it would draw a
@@ -472,6 +509,16 @@ function LineChart({ metric, series, years, domain, shockLabelByYear }: ChartPro
   const overflow = labels.length ? labels[labels.length - 1].at - (M.top + PLOT_H) : 0;
   if (overflow > 0) for (const l of labels) l.at -= overflow;
 
+  function nearestYear(box: DOMRect, clientX: number): number {
+    const vx = ((clientX - box.left) / box.width) * width;
+    let best = years[0], bestD = Infinity;
+    for (const yr of years) {
+      const d = Math.abs(x(yr) - vx);
+      if (d < bestD) { bestD = d; best = yr; }
+    }
+    return best;
+  }
+
   const hoverRows = hoverYear === null
     ? []
     : drawn
@@ -483,7 +530,7 @@ function LineChart({ metric, series, years, domain, shockLabelByYear }: ChartPro
       <figcaption>
         {/* Title and provenance on one line; the sentence gets its own, so a
             long one cannot wrap around the note and interleave with it. */}
-        <span className="flex items-baseline justify-between gap-4">
+        <span className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
           <span className="text-sm font-medium text-slate-700">{metric.title}</span>
           <span className="shrink-0 font-mono text-[11px] text-black">{metric.note}</span>
         </span>
@@ -492,24 +539,26 @@ function LineChart({ metric, series, years, domain, shockLabelByYear }: ChartPro
         )}
       </figcaption>
 
-      <div className="relative mt-2">
+      <div ref={containerRef} className="relative mt-2">
         <svg
-          viewBox={`0 0 ${W} ${H}`}
-          className="w-full"
+          viewBox={`0 0 ${width} ${H}`}
+          className="w-full touch-none"
           role="img"
           aria-label={`${metric.title} by ${metric.xLabel ?? 'year'}, one line per team`}
           data-testid={`chart-${metric.id}`}
-          onMouseLeave={() => setHoverYear(null)}
-          onMouseMove={e => {
-            const box = e.currentTarget.getBoundingClientRect();
-            const vx = ((e.clientX - box.left) / box.width) * W;
-            let best = years[0], bestD = Infinity;
-            for (const yr of years) {
-              const d = Math.abs(x(yr) - vx);
-              if (d < bestD) { bestD = d; best = yr; }
-            }
-            setHoverYear(best);
-          }}
+          // ⚠ POINTER EVENTS, NOT A SEPARATE MOUSE/TOUCH PAIR — one event
+          // stream covers mouse hover, a finger, and a pen alike, rather than
+          // wiring touch as a bolt-on. `touch-none` above stops a drag here
+          // being read as a page scroll, so a finger can trace the line the
+          // way a mouse does. ⚠ pointerleave ONLY CLEARS FOR A MOUSE — a tap
+          // is press-then-release in one gesture, so clearing when a touch
+          // pointer leaves (its equivalent of lifting the finger) would hide
+          // the tooltip before it could ever be read; it stays showing the
+          // last-touched year, the same "sticky" convention touch charts use,
+          // until another tap moves it or a real mouse arrives and leaves.
+          onPointerDown={e => setHoverYear(nearestYear(e.currentTarget.getBoundingClientRect(), e.clientX))}
+          onPointerMove={e => setHoverYear(nearestYear(e.currentTarget.getBoundingClientRect(), e.clientX))}
+          onPointerLeave={e => { if (e.pointerType === 'mouse') setHoverYear(null); }}
         >
           {/* Recessive grid: the data is the ink, the frame is not. */}
           {ticks.map(t => (
@@ -528,7 +577,7 @@ function LineChart({ metric, series, years, domain, shockLabelByYear }: ChartPro
           )}
 
           <line x1={M.left} x2={M.left + PLOT_W} y1={M.top + PLOT_H} y2={M.top + PLOT_H} stroke="#e2e8f0" strokeWidth={1} />
-          {years.map(yr => (
+          {years.filter(showYearLabel).map(yr => (
             <text key={yr} x={x(yr)} y={H - 34} textAnchor="middle" className="fill-slate-400" fontSize={10}>
               {yr}
             </text>
@@ -580,7 +629,9 @@ function LineChart({ metric, series, years, domain, shockLabelByYear }: ChartPro
             </g>
           ))}
 
-          {labels.map(l => (
+          {/* ⚠ DROPPED ENTIRELY ON A NARROW SCREEN, NOT SHRUNK — see NARROW_WIDTH
+              above. The shared charts-legend bar already names every team. */}
+          {!narrow && labels.map(l => (
             <g key={l.name}>
               <circle cx={M.left + PLOT_W + 12} cy={l.at} r={3.5} fill={l.color} />
               {/* ⚠ THE LABEL WEARS INK, NOT THE SERIES COLOUR. The dot beside it
@@ -597,7 +648,7 @@ function LineChart({ metric, series, years, domain, shockLabelByYear }: ChartPro
         {hoverYear !== null && hoverRows.length > 0 && (
           <div
             className="pointer-events-none absolute -translate-x-1/2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg"
-            style={{ left: `${(x(hoverYear) / W) * 100}%`, top: 0 }}
+            style={{ left: `${(x(hoverYear) / width) * 100}%`, top: 0 }}
           >
             <p className="mb-1 font-medium text-slate-500">Year {hoverYear}</p>
             {hoverRows.map(r => (

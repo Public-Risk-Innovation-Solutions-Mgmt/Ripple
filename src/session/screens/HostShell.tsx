@@ -87,7 +87,12 @@ export default function HostShell({ activeTab, onSelectTab, hasRoom, code, event
             </button>
           </div>
         </div>
-        <nav className="mx-auto flex max-w-screen-2xl gap-1 px-6 pt-3">
+        {/* ⚠ SCROLLS ITS OWN ROW, NOT THE PAGE — four tabs with labels and
+            icons are wider than a phone screen; without overflow-x-auto (and
+            shrink-0/whitespace-nowrap on each tab, so flex doesn't compress
+            or wrap them instead) the row forced the whole page to scroll
+            sideways, same fix as the two Teams tables. */}
+        <nav className="mx-auto flex max-w-screen-2xl gap-1 overflow-x-auto px-6 pt-3">
           {HOST_TABS.map(t => {
             const disabled = !!t.needsRoom && !hasRoom;
             const active = t.id === activeTab;
@@ -98,7 +103,7 @@ export default function HostShell({ activeTab, onSelectTab, hasRoom, code, event
                 data-testid={`host-tab-${t.id}`}
                 disabled={disabled}
                 onClick={() => onSelectTab(t.id)}
-                className={`flex items-center gap-1.5 rounded-t-lg border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
+                className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-lg border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
                   active
                     ? 'border-blue-600 text-blue-700'
                     : disabled

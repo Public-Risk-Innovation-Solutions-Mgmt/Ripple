@@ -143,9 +143,14 @@ export default function StandingsTable({
           </p>
         </div>
 
-        <table className="w-full text-sm">
+        {/* ⚠ SCROLLS ITS OWN BOX, NOT THE PAGE — up to eleven columns at a
+            comfortable width are wider than a phone screen. min-w keeps the
+            table at its natural width so narrow screens scroll it
+            horizontally instead of forcing the whole page to. */}
+        <div className="overflow-x-auto">
+        <table className="w-full min-w-[800px] text-sm">
           <thead>
-            <tr className="text-left text-xs uppercase tracking-wide text-black">
+            <tr className="whitespace-nowrap text-left text-xs uppercase tracking-wide text-black">
               <th data-testid="teams-number-head" className="px-5 py-2 font-medium">Team number</th>
               <th className="px-5 py-2 font-medium">Team</th>
               <th className="px-5 py-2 font-medium">Ripple Score</th>
@@ -274,6 +279,7 @@ export default function StandingsTable({
             })}
           </tbody>
         </table>
+        </div>
 
         <p className="border-t border-slate-100 px-5 py-2.5 text-[11px] text-black">
           {effectiveView === 'pool'
