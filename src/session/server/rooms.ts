@@ -151,7 +151,7 @@ import { mayStoreShares, roomSharesFor, shownShares } from '../marketShares';
 import type { CoverageLine } from '../../types/simulation';
 import { applyGameEdit, GameEditError, startingEdits, startingLevelsByYear } from '../../utils/gameEdits';
 import {
-  MARKET_NEW_SCALE_CURRENT, marketLevelOf, marketScaleOf, marketVersionOf, marketYearForAdvance, requestedMarketLevel, requestedMarketModel, requestedMarketVersion, storedMarketModelOf, validMarketLockInput,
+  MARKET_NEW_SCALE_CURRENT, assessmentLimitsForAdvance, marketLevelOf, marketScaleOf, marketVersionOf, marketYearForAdvance, requestedMarketLevel, requestedMarketModel, requestedMarketVersion, storedMarketModelOf, validMarketLockInput,
 } from '../market';
 import {
   CREATE_SK, LOBBY_PK, LOBBY_SK, PIN_SK, RESULT_PREFIX, ROOM_HEADER_SK,
@@ -671,6 +671,8 @@ export class DynamoSessionTransport implements SessionTransport {
           ...(marketModel === 'residual' ? { marketModel } : {}),
           // Every room from the decision reset on (RoomView.decisionReset).
           decisionReset: true,
+          // Every room from the assessment rules on (RoomView.assessmentRules).
+          assessmentRules: 2,
           currentYear: 1,
           shocks,
           // ⚠ A ROOM OPENS EMPTY. Teams are created by JOINING.
@@ -2069,6 +2071,20 @@ export class DynamoSessionTransport implements SessionTransport {
     const prevItem = y > 1 ? (await this.db.doc.send(new GetCommand({
       TableName: this.db.table, Key: { pk, sk: marketYearSk(y - 1) }, ConsistentRead: true,
     }))).Item as { body?: string } | undefined : undefined;
+    // THE ASSESSMENT RULES (RoomView.assessmentRules): each joined team's limits
+    // off the summary it posted for the year before (its result item's body); a
+    // room without them reads nothing more and steps as before.
+    let assessments: ReturnType<typeof assessmentLimitsForAdvance> | undefined;
+    if (header.assessmentRules === 2) {
+      const posted = await this.getItems(wanted.map(w => ({ pk, sk: resultSk(w.teamId, y - 1) })));
+      const summaryOf = new Map<string, TeamYearSummary>();
+      for (const it of posted as Array<{ teamId?: string; body?: string }>) {
+        if (it.teamId && it.body) summaryOf.set(it.teamId, JSON.parse(it.body) as TeamYearSummary);
+      }
+      assessments = assessmentLimitsForAdvance(
+        Object.fromEntries(wanted.map(w => [w.e.name, summaryOf.get(w.teamId)])),
+        header.lines ?? LINE_ORDER, y, header.yearCount);
+    }
     const { byTeam } = rosterNumbers(header);
     const stored = marketYearForAdvance({
       code: header.code, seed: header.seed, level, version: marketVersionOf(header.marketVersion),
@@ -2081,6 +2097,7 @@ export class DynamoSessionTransport implements SessionTransport {
           : startOf.has(w.teamId) ? { year: y, input: startOf.get(w.teamId)!, reset: true } : undefined,
       })),
       previous: prevItem?.body ? JSON.parse(prevItem.body) as StoredMarketYear : undefined,
+      ...(assessments ? { assessments } : {}),
     });
     items.push({ Put: { TableName: this.db.table, Item: {
       pk, sk: marketYearSk(y), year: y, body: JSON.stringify(stored), expiresAtSec: header.expiresAtSec,

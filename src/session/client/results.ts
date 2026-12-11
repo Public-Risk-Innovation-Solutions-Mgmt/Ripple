@@ -25,6 +25,7 @@
 import type { CoverageLine, GameState, LineResultSet, ResultSet } from '../../types/simulation';
 import { buildAnnualStatement, netUltimatesByProgramYear, newestCombinedRatio, topCombinedRatio } from '../../utils/resultsStatement';
 import { gameHistory } from '../../utils/gameHistory';
+import { assessmentRulesOn } from '../../utils/assessmentRules';
 import type {
   DevelopedUltimates, TeamYearDecisions, TeamYearFigures, TeamYearSummary,
 } from '../contract';
@@ -125,6 +126,13 @@ function statementFiguresOf(gs: GameState, r: ResultSet, scope: 'pool' | Coverag
     if (rate !== undefined && Number.isFinite(rate)) {
       out.ratePer100 = rate;
       if (before !== undefined && Number.isFinite(before) && before > 0) out.rateChange = rate / before - 1;
+      // THE RATE THE MARKET COMPARED (pr/assessment-rules): a line that assessed,
+      // in a game with the rules — the rate × (1 + the assessment ÷ the member
+      // charge as struck, the rate on the book it was struck on). Absent on every
+      // other line and game.
+      const l = r.byLine[scope];
+      const struck = l?.ratedExposure !== undefined ? rate * l.ratedExposure * 1e6 / 100 : 0;
+      if (assessmentRulesOn(gs.setup) && l && l.assessments > 0 && struck > 0) out.assessedRatePer100 = rate * (1 + l.assessments / struck);
     }
   }
   return out;

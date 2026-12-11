@@ -49,7 +49,7 @@ The winning team is the one with the highest Surplus/Net Position at the end of 
 
 **Investments (Pool-wide)** - Allocate assets among cash, bonds and equities. Potentially higher returns come with greater uncertainty and possible losses.
 
-**Dividends and assessments (Pool-wide)** - Decide whether to return surplus to members or request additional contributions. Dividends reduce the financial cushion; assessments strengthen it but add to member costs.
+**Assessment and dividends (by coverage program)** - Decide whether to return surplus to members or request additional contributions. Dividends reduce the financial cushion; assessments strengthen it but add to member costs. An assessment is allowed only on a program whose surplus is negative, up to the amount that brings it back to zero, and never in the final year. In a hosted game, members compare your rate with the assessment added.
 
 ## Reading the reports
 

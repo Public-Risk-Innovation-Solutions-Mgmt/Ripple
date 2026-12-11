@@ -242,6 +242,8 @@ interface StoreHooks {
   unmodel(code: string): Promise<void>;
   /** THE DECISION RESET: take the room's decisionReset stamp off the stored record — a room from before the reset. */
   unreset(code: string): Promise<void>;
+  /** THE ASSESSMENT RULES (pr/assessment-rules): take the room's assessmentRules stamp off the stored record — a room from before the rules. */
+  unassess(code: string): Promise<void>;
   /**
    * TEAM-CHOSEN POOL NAMES: take teamPoolNames off the stored room — a room from
    * before teams named their pools — and, given `from`/`to`, store one team's
@@ -253,7 +255,7 @@ let store: StoreHooks;
 
 /** The localStorage room record — the localStorage pass and the stub server's store alike. */
 const localStore: StoreHooks = (() => {
-  type Rec = { nextTeamNumber?: number; market?: string; marketVersion?: string; marketScale?: number; marketModel?: string; decisionReset?: boolean; teamPoolNames?: boolean; teams: Array<{ name: string; teamNumber?: number }> };
+  type Rec = { nextTeamNumber?: number; market?: string; marketVersion?: string; marketScale?: number; marketModel?: string; decisionReset?: boolean; assessmentRules?: number; teamPoolNames?: boolean; teams: Array<{ name: string; teamNumber?: number }> };
   const get = (code: string): Rec => JSON.parse(globalThis.localStorage.getItem(ROOM_KEY_PREFIX + code)!) as Rec;
   const put = (code: string, r: Rec) => globalThis.localStorage.setItem(ROOM_KEY_PREFIX + code, JSON.stringify(r));
   return {
@@ -265,6 +267,7 @@ const localStore: StoreHooks = (() => {
     async unscale(code) { const r = get(code); delete r.marketScale; put(code, r); },
     async unmodel(code) { const r = get(code); delete r.marketModel; put(code, r); },
     async unreset(code) { const r = get(code); delete r.decisionReset; put(code, r); },
+    async unassess(code) { const r = get(code); delete r.assessmentRules; put(code, r); },
     async legacyRoom(code, from, to) {
       const r = get(code); delete r.teamPoolNames;
       if (from && to) for (const x of r.teams) if (x.name === from) x.name = to;
@@ -2128,6 +2131,149 @@ async function main(): Promise<void> {
     eq((await t.read({ code: old.code, token: old.hostToken })).room.marketByYear, undefined, 'and stores no market step');
   }
 
+  // ---- THE ASSESSMENT RULES (pr/assessment-rules) --------------------------
+  //
+  // A new room stores the rules (assessmentRules: 2) and every caller and every
+  // team's game reads them. The market step loads a team's assessment into the
+  // rate it compares: rate × (1 + loaded ÷ the struck member charge), where the
+  // load is the posted assessment HELD TO THE LIMIT the team's own posted year
+  // before gives (the dividend's mirror: only on a negative closing surplus, up
+  // to the exact deficit; none at zero or above). Every
+  // expected figure below is worked BY HAND from the posted summary, not by the
+  // code under test. A team counted at the reset loads nothing; the final year
+  // loads nothing; a line whose year before was never posted is trusted to $15M.
+  // An invalid assessment is refused. An OLDER ROOM (no stamp) stores and steps
+  // byte-identically to a room where nobody assessed. Controls must fail.
+  {
+    const t = transport();
+    const json = (x: unknown) => JSON.stringify(x);
+    const mk = (eventName: string, yearCount = 3) => t.createRoom({ hostToken: newSessionToken(), seed: '7', yearCount, startingYear: 2027,
+      eventName, expectedTeams: 5, lines: WC, shocks: [], market: 'high' });
+    const made = await mk('Assess');
+    const { code, hostToken: host } = made;
+    eq(made.room.assessmentRules, 2, 'assessment rules: a new room stores the rules (assessmentRules 2)');
+    const names = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo'];
+    const tm: Record<string, { teamToken: string }> = {};
+    for (const n of names) tm[n] = await t.join({ code, teamName: n, role: 'player' });
+    eq((await t.read({ code, token: tm.Alpha.teamToken })).room.assessmentRules, 2, 'assessment rules: every team reads them');
+    eq((await t.read({ code, token: '' })).room.assessmentRules, 2, 'assessment rules: and so does an anonymous caller');
+    const room0 = (await t.read({ code, token: host })).room;
+    eq(buildTeamGame(room0, WC).gameState.setup.assessmentRules, 2, "assessment rules: each team's game is built with them");
+
+    const d1 = decisionsForYear(1, undefined, true);
+    const base = marketLockInputFor(buildTeamGame(room0, WC).gameState, d1, 1)!;
+    const R = base.byLine.WC!.rate;
+    const CHARGE = 20_000_000;
+    // `memberCharge` null: the charge left off (the default is the fixture's).
+    const lock = (assessment?: number, memberCharge: number | null = assessment === undefined ? null : CHARGE): MarketLockInput =>
+      ({ byLine: { WC: { ...base.byLine.WC!, ...(assessment !== undefined ? { assessment } : {}), ...(memberCharge !== null ? { memberCharge } : {}) } } });
+    // A posted year with WC's closing surplus.
+    const posted = (year: number, surplus: number): TeamYearSummary => summaryFor(year, surplus);
+    const dj = decisionsToJson(d1);
+
+    // INVALID ASSESSMENTS ARE REFUSED.
+    await rejects(t.submit({ code, token: tm.Alpha.teamToken, yearNumber: 1, decisions: dj, market: lock(3_000_000, null) }),
+      'INVALID_REQUEST', 'assessment rules: an assessment without the member charge is refused');
+    await rejects(t.submit({ code, token: tm.Alpha.teamToken, yearNumber: 1, decisions: dj, market: lock(16_000_000) }),
+      'INVALID_REQUEST', 'assessment rules: an assessment over the slider\'s $15M is refused');
+    await rejects(t.submit({ code, token: tm.Alpha.teamToken, yearNumber: 1, decisions: dj, market: lock(-1_000_000) }),
+      'INVALID_REQUEST', 'assessment rules: an assessment that is not positive is refused');
+    await rejects(t.submit({ code, token: tm.Alpha.teamToken, yearNumber: 1, decisions: dj, market: lock(3_000_000, 0) }),
+      'INVALID_REQUEST', 'assessment rules: a member charge that is not positive is refused');
+
+    // YEAR 1. Opening (year 0) WC surplus −$5M, so the limit is the $5M deficit,
+    // for Alpha, Bravo and Echo; exactly $0 (none, as a dividend needs a positive
+    // surplus) for Charlie; Delta posts no year 0 (unknown).
+    for (const [n, surplus] of [['Alpha', -5_000_000], ['Bravo', -5_000_000], ['Charlie', 0], ['Echo', -5_000_000]] as const) {
+      await t.submit({ code, token: tm[n].teamToken, yearNumber: 0, result: posted(0, surplus) });
+    }
+    const A1 = 3_000_000, B1 = 12_000_000, C1 = 4_000_000, D1 = 9_000_000;
+    await t.submit({ code, token: tm.Alpha.teamToken, yearNumber: 1, decisions: dj, market: lock(A1) });
+    await t.submit({ code, token: tm.Bravo.teamToken, yearNumber: 1, decisions: dj, market: lock(B1) });
+    await t.submit({ code, token: tm.Charlie.teamToken, yearNumber: 1, decisions: dj, market: lock(C1) });
+    await t.submit({ code, token: tm.Delta.teamToken, yearNumber: 1, decisions: dj, market: lock(D1) });
+    await t.submit({ code, token: tm.Echo.teamToken, yearNumber: 1, decisions: dj, market: lock() });
+    await step(t, code, host);
+    const y1 = (await t.read({ code, token: host })).room.marketByYear?.['1'];
+    const want1: Record<string, number> = { Alpha: A1, Bravo: 5_000_000, Charlie: 0, Delta: D1 };
+    const loadProblems = (y: typeof y1, want: Record<string, number>): string[] => {
+      const out: string[] = [];
+      for (const [n, loaded] of Object.entries(want)) {
+        const l = y?.inputs[n]?.byLine.WC;
+        if (l?.assessmentLoaded !== loaded) out.push(`${n} loaded ${String(l?.assessmentLoaded)} vs ${loaded}`);
+        const rate = R * (1 + loaded / CHARGE);
+        if (!(l?.comparedRate !== undefined && Math.abs(l.comparedRate - rate) <= 1e-12 * rate)) out.push(`${n} compared ${String(l?.comparedRate)} vs ${rate}`);
+        if (l?.rate !== R) out.push(`${n} locked rate ${String(l?.rate)} vs ${R}`);
+      }
+      return out;
+    };
+    const p1 = loadProblems(y1, want1);
+    ok(p1.length === 0, `assessment rules: the market loads each assessment as worked by hand — within the limit in full, over it at the limit ($12M posted, $5M loaded), none where the line is at zero, $15M-trusted where the year before was never posted${p1.length ? ': ' + p1.join('; ') : ''}`);
+    eq(y1?.inputs.Bravo?.byLine.WC?.assessment, B1, 'assessment rules: the posted amount is kept beside the clamped load');
+    eq(json(y1?.inputs.Echo?.byLine.WC), json({ rate: R, book: base.byLine.WC!.book, newMembers: base.byLine.WC!.newMembers, nonRenewal: base.byLine.WC!.nonRenewal }),
+      'assessment rules: a team that did not assess is stored exactly as before');
+    // THE STEP RAN ON THE COMPARED RATES: every team locked the same rate, so only the load can move members.
+    const r1 = y1!.result;
+    ok((r1.Bravo?.WC?.willingShare ?? 0) > 0 && (r1.Delta?.WC?.willingShare ?? 0) > 0,
+      'assessment rules: members are willing to leave the teams whose load made them dearer');
+    ok((r1.Bravo?.WC?.willingShare ?? 0) > (r1.Alpha?.WC?.willingShare ?? 0), 'assessment rules: more of them where the load is larger ($5M against $3M)');
+    eq(r1.Charlie?.WC?.willingShare ?? 0, 0, 'assessment rules: nobody leaves a team whose assessment was not allowed (nothing loaded)');
+    eq(r1.Echo?.WC?.willingShare ?? 0, 0, 'assessment rules: nor one that did not assess');
+    // CONTROLS: the hand-worked expectation broken must fail the comparison.
+    ok(loadProblems(y1, { ...want1, Bravo: B1 }).length > 0, 'assessment rules control: loading the posted $12M (unclamped) is refused');
+    ok(loadProblems(y1, { ...want1, Charlie: C1 }).length > 0, 'assessment rules control: loading an assessment the line may not make is refused');
+
+    // YEAR 2. Year 1 posted: Alpha WC −$3.2M, so the limit is $3.2M exactly (no
+    // rounding to the slider's $1M). Bravo posts the same, a round-start input carrying an assessment, locks with
+    // one and is unlocked: it counts at the reset and loads nothing.
+    await t.submit({ code, token: tm.Alpha.teamToken, yearNumber: 1, result: posted(1, -3_200_000), market: lock() });
+    await t.submit({ code, token: tm.Bravo.teamToken, yearNumber: 1, result: posted(1, -3_200_000), market: lock(2_000_000) });
+    await t.submit({ code, token: tm.Alpha.teamToken, yearNumber: 2, decisions: decisionsToJson(decisionsForYear(2, undefined, true)), market: lock(15_000_000) });
+    await t.submit({ code, token: tm.Bravo.teamToken, yearNumber: 2, decisions: decisionsFor(2, 'b2'), market: lock(2_000_000) });
+    await t.undoLock({ code, token: host, teamName: 'Bravo', yearNumber: 2 });
+    await step(t, code, host);
+    const y2 = (await t.read({ code, token: host })).room.marketByYear?.['2'];
+    const p2 = loadProblems(y2, { Alpha: 3_200_000 });
+    ok(p2.length === 0, `assessment rules: year 2 loads the limit off the team's own posted year 1 ($15M posted, the exact $3.2M deficit loaded)${p2.length ? ': ' + p2.join('; ') : ''}`);
+    ok(loadProblems(y2, { Alpha: 4_000_000 }).length > 0, 'assessment rules control: a load rounded up to the slider\'s $1M step is refused');
+    eq(y2?.inputs.Bravo?.reset, true, 'assessment rules: an unlocked team counts at the reset');
+    eq(y2?.inputs.Bravo?.byLine.WC?.comparedRate === undefined && y2?.inputs.Bravo?.byLine.WC?.assessmentLoaded === undefined, true,
+      'assessment rules: and loads no assessment, whatever its round-start input carried');
+
+    // YEAR 3, THE FINAL YEAR: Alpha's posted year 2 allows one, and it loads nothing.
+    await t.submit({ code, token: tm.Alpha.teamToken, yearNumber: 2, result: posted(2, -3_200_000), market: lock() });
+    await t.submit({ code, token: tm.Alpha.teamToken, yearNumber: 3, decisions: decisionsToJson(decisionsForYear(3, undefined, true)), market: lock(2_000_000) });
+    await step(t, code, host);
+    const y3 = (await t.read({ code, token: host })).room.marketByYear?.['3'];
+    const p3 = loadProblems(y3, { Alpha: 0 });
+    ok(p3.length === 0, `assessment rules: in the final year nothing is loaded${p3.length ? ': ' + p3.join('; ') : ''}`);
+    ok(loadProblems(y3, { Alpha: 2_000_000 }).length > 0, 'assessment rules control: a final-year load is refused');
+
+    // AN OLDER ROOM: unlimited and byte-identical. Two rooms from before the rules,
+    // played alike except that in one every lock carries an assessment: what they
+    // store is the same, byte for byte, and no team's game is built with the rules.
+    const older = async (assess: boolean) => {
+      const r = await mk('Before', 2);
+      await store.unassess(r.code);
+      const a = await t.join({ code: r.code, teamName: 'Old A', role: 'player' });
+      const b = await t.join({ code: r.code, teamName: 'Old B', role: 'player' });
+      await t.submit({ code: r.code, token: a.teamToken, yearNumber: 0, result: posted(0, -5_000_000) });
+      await t.submit({ code: r.code, token: a.teamToken, yearNumber: 1, decisions: dj, market: lock(assess ? 9_000_000 : undefined) });
+      await t.submit({ code: r.code, token: b.teamToken, yearNumber: 1, decisions: dj, market: lock(assess ? 15_000_000 : undefined) });
+      await step(t, r.code, r.hostToken);
+      const v = (await t.read({ code: r.code, token: r.hostToken })).room;
+      return { v, mine: (await t.read({ code: r.code, token: a.teamToken })).you?.marketByYear };
+    };
+    const [o1, o2] = [await older(true), await older(false)];
+    eq(o1.v.assessmentRules, undefined, 'assessment rules: an older room reads no rules');
+    eq('assessmentRules' in buildTeamGame(o1.v, WC).gameState.setup, false, "assessment rules: and its teams' games are built without them (unlimited)");
+    eq(json(o1.v.marketByYear), json(o2.v.marketByYear), 'assessment rules: an older room stores its market step byte-identically, assessments or not');
+    eq(json(o1.mine), json(o2.mine), "assessment rules: and each team's result is the same");
+    const tampered = JSON.parse(json(o1.v.marketByYear)) as NonNullable<typeof o1.v.marketByYear>;
+    tampered['1'].inputs['Old A']!.byLine.WC!.rate *= 1.01;
+    ok(json(tampered) !== json(o2.v.marketByYear), 'assessment rules control: one stored rate changed fails the byte comparison');
+  }
+
   // ---- MARKET VERSION (pr/market-new-version) ------------------------------
   //
   // NEW IS THE ONLY VERSION FOR NEW ROOMS (pr/market-new-only): a room created
@@ -2687,6 +2833,9 @@ async function dynamoPasses(): Promise<number> {
       },
       async unreset(code) {
         await dynamo.doc.send(new UpdateCommand({ TableName: table, Key: headerKey(code), UpdateExpression: 'REMOVE decisionReset' }));
+      },
+      async unassess(code) {
+        await dynamo.doc.send(new UpdateCommand({ TableName: table, Key: headerKey(code), UpdateExpression: 'REMOVE assessmentRules' }));
       },
       async unscale(code) {
         await dynamo.doc.send(new UpdateCommand({ TableName: table, Key: headerKey(code), UpdateExpression: 'REMOVE marketScale' }));

@@ -413,6 +413,20 @@ export const CLF_STRETCH_95: PerLine<number> = { WC: 1.30, GL: 1.25, Property: 1
  */
 export const DIVIDEND_ASSESSMENT_RANGE = { min: -15_000_000, max: 15_000_000, step: 1_000_000, default: 0 };
 
+/**
+ * THE ASSESSMENT RULES (pr/assessment-rules; utils/assessmentRules.ts) — a game
+ * that carries `setup.assessmentRules === 2` (every room and single-player game
+ * created from this change on) plays them; one without plays the old rule, an
+ * assessment charged in full whatever the line's position.
+ *
+ *   THE DIVIDEND'S MIRROR, PER LINE. A dividend is paid only out of a positive
+ *   opening surplus (last year's closing), up to that surplus; an assessment is
+ *   charged only on a NEGATIVE one, up to the deficit — what brings the line
+ *   back to zero — and no more than the slider's $15M. At zero, neither.
+ *   NONE IN THE FINAL YEAR, on any line (a dividend stays allowed).
+ */
+export const ASSESSMENT_RULES = { version: 2 as const };
+
 /** Pool-wide risk control intensity, as a share of each line's own premium. */
 export const RISK_CONTROL_PCT_RANGE = { min: 0, max: 0.08, step: 0.01, default: 0 };
 
@@ -3604,7 +3618,11 @@ export const PRICING_PARAMETER_SECTIONS: ReadonlyArray<ParameterSection> = [
       ['Dividend / assessment range', {
         value: `${DIVIDEND_ASSESSMENT_RANGE.min} to ${DIVIDEND_ASSESSMENT_RANGE.max}, step ${DIVIDEND_ASSESSMENT_RANGE.step}`,
         unit: 'dollars',
-        what: 'Negative is an assessment, charged in full; positive a dividend, limited to the opening surplus.', basis: 'CHOSEN',
+        what: 'Negative is an assessment; positive a dividend, limited to the opening surplus.', basis: 'CHOSEN',
+        note: `Under assessmentRules: ${ASSESSMENT_RULES.version} (every game and room created from that change on), the `
+          + 'assessment is the dividend\'s mirror: only on a line whose opening surplus is negative, up to the deficit (back to '
+          + 'zero), none in the final year; in a hosted room the market compares locked rate x (1 + assessment charged / '
+          + 'struck member charge) at the advance that charges it. Games and rooms without the flag charge it in full.',
       }],
       ['Pool-wide risk control range (retired)', {
         value: `${RISK_CONTROL_PCT_RANGE.min} to ${RISK_CONTROL_PCT_RANGE.max}, step ${RISK_CONTROL_PCT_RANGE.step}`,

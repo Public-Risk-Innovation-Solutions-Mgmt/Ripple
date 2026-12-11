@@ -458,6 +458,26 @@ last year unless it sets funding and covers back up. Within a year, changes not 
 restores the year's draft, not last year's). A hosted team that does not lock a year plays the reset for it (section
 2). The Annual Statement's Decisions section records what was actually played each year.
 
+**Assessment rules (games started under `assessmentRules: 2`).** An assessment is the dividend's mirror, line by line,
+on the same figure: the line's opening surplus, which is last year's closing (year-end) surplus as the Decisions screen
+shows it. A dividend needs a positive surplus and is paid up to that surplus, taking the line down to zero at most; an
+assessment needs a negative surplus and is charged up to the deficit, bringing the line back to zero at most. At exactly
+zero, neither. Both use the same $15M cap and no rounding. The Assessment/Dividends slider moves in whole $1M steps and
+its last stop on each side is the exact limit — the deficit on the assessment side, the surplus available on the dividend
+side — so a line at −$7.5M stops at 0, 1, …, 7 and 7.5, a line with $1.2M of surplus at 0, 1 and 1.2, and a line with no
+surplus cannot move the dividend side at all. The label above the slider is therefore always the amount paid or charged
+("Assessment $1.55M", "Assessment charged: $1.55M"). A decision saved or locked before the stops (a $2M lock on a $1.55M
+deficit) is not rewritten: the slider shows it held to the stops, and the engine's clamp charges the same. The screen says "Assessment limit: up to $4.20M (this line's surplus
+is −$4.20M)", or "Assessments are only available when this line's surplus is negative." No assessment is allowed in the
+final year (a dividend still is). The engine clamps any locked assessment to the limit, the same dollars in every world,
+read from the shown (averaged) year-end row; the dividend's cap, unchanged, reads each world's own surplus. The same
+rules apply in single player and hosted games. In a hosted game the market sees an assessment: at the advance that
+charges it, the line's rate is compared as locked rate × (1 + assessment ÷ the struck member charge), using the
+assessment actually charged after the cap (the server re-reads the limit from the team's own posted year); dividends
+are not part of the comparison. The Market Survey, the statement's Survey section and the host's Teams table show the
+locked rate with a note on any line that assessed, e.g. "6.42 (7.06 with assessment)". Games and rooms started before
+the rules keep the old unlimited assessments and are replayed unchanged.
+
 **Cover costs twice its table price** (`COVER_PRICE_FACTOR`, ×2.0, in the parameters file) — the per-claim layers
 and the aggregate covers alike, in every scenario and mode, and in every year: the prior board's pre-game history pays
 the doubled price too, so each scenario's opening surplus and premium-to-surplus reflect it (the scenario seeds are

@@ -53,6 +53,15 @@
 // for cell, the PDF page's rows run for run (the pool's rate lines joined).
 // CONTROLS: the section's rows read off another team's page (a different own
 // row) and with one cell changed are each refused by the comparison.
+//
+// THE ASSESSMENT NOTE (pr/assessment-rules): a second room, Staff Retreat on
+// Property at Medium, two teams. Harbour Mutual drains Property in years 1 and
+// 2 (30% funding, the largest dividend) until its surplus is negative, and in
+// year 3 assesses up to its deficit; after year 3 its row reads "<locked rate> (<rate with assessment> with assessment)" — on
+// its Market Survey, Cedar Valley's, the host's Teams table and the statement's
+// Market Survey section alike — the rate with assessment above the locked rate;
+// Cedar Valley's row carries no note. CONTROL: the note's row read off a year
+// before the assessment carries none.
 // ============================================================================
 const { BASE, REPO, launchBrowser, requireServer, lockAndConfirm } = require('./_shared.cjs');
 const path = require('path');
@@ -504,6 +513,84 @@ async function viewOf(page, scope, label) {
     ok(/^Results for 2026$/.test(sec.year ?? '') && /^Combined ratio 2026$/.test(sec.heads[5] ?? ''),
       `${mode}: the section stands at the statement's year (the opening)`, `${sec.year} | ${sec.heads[5]}`);
     await page.context().close();
+  }
+
+  // ---- THE ASSESSMENT NOTE (pr/assessment-rules) ----------------------------
+  {
+    const setRange = async (page, sel, v) => {
+      await page.locator(sel).first().evaluate((el, val) => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, String(val));
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }, v);
+      await page.waitForTimeout(300);
+    };
+    const DIV = '[data-testid="dividend-assessment-slider"]';
+    const onProperty = async p => {
+      await p.getByRole('button', { name: 'Decisions', exact: true }).first().click();
+      await p.getByRole('button', { name: 'Property', exact: true }).first().click();
+      await p.waitForTimeout(500);
+    };
+    await host.goto('/host');
+    await host.waitForSelector('[data-testid="create-room"]');
+    await host.fill('[data-testid="event-name"]', 'Assessment Note');
+    await host.selectOption('[data-testid="seed"]', '21');
+    await host.fill('[data-testid="year-count"]', '4');
+    await host.fill('[data-testid="expected-teams"]', '2');
+    await host.selectOption('[data-testid="market-level"]', 'medium');
+    for (const l of ["WC", "GL"]) await host.uncheck(`[data-testid="line-${l}"]`);
+    await host.click('[data-testid="create-room"]');
+    await host.waitForSelector('[data-testid="room-code"]');
+    const code2 = (await host.textContent('[data-testid="room-code"]')).trim();
+    ok(/only on a negative surplus, up to the deficit, none in the final year/.test(await host.textContent('[data-testid="assessment-rules-note"]')),
+      'assessment note: the host\'s Game Setup says assessments are only on a negative surplus, up to the deficit, none in the final year');
+    const [HM, CV] = [await join(ctx, code2, 'Harbour Mutual'), await join(ctx, code2, 'Cedar Valley')];
+    for (const p of [HM, CV]) p.on('pageerror', e => errs.push(e.message));
+    let limitShown = null;
+    // Harbour Mutual drains Property in years 1 and 2 (30% funding, the largest
+    // dividend), and assesses up to its deficit in year 3.
+    for (let y = 1; y <= 3; y++) {
+      await onProperty(HM);
+      if (y < 3) { await setRange(HM, 'input[type="range"][min="0.3"]', 0.3); await setRange(HM, DIV, 15e6); }
+      else { limitShown = await HM.locator('[data-testid="assessment-limit"]').innerText(); await setRange(HM, DIV, -15e6); }
+      for (const p of [HM, CV]) {
+        await lockAndConfirm(p);
+        await p.waitForSelector('[data-testid="session-strip"][data-lock="locked"]', { timeout: 30000 });
+      }
+      await host.click('[data-testid="host-tab-setup"]');
+      await host.waitForTimeout(300);
+      await host.click('[data-testid="advance"]');
+      await host.waitForFunction(n => document.querySelector('[data-testid="current-year"]')?.textContent.trim() === n, String(y + 1), { timeout: 60000 });
+      for (const p of [HM, CV]) await p.waitForFunction(n => document.querySelector('[data-testid="session-strip"]')?.dataset.postedYear === String(n), y, { timeout: 180000 });
+    }
+    ok(/^Assessment limit: up to \$[\d.]+[MK] \(this line\u2019s surplus is \u2212\$[\d.]+[MK]\)$/.test(limitShown ?? ''),
+      'assessment note: Harbour Mutual\'s drained Property may assess in year 3', limitShown ?? '');
+    const NOTE = /^\$([\d,.]+) per \$100,000 of TIV \([^)]*\) \(\$([\d,.]+) with assessment\)$/;
+    const rateCell = (t, name) => { const r = t?.rows.find(x => x.cells[0] === name); const i = t?.heads.findIndex(h => /^Rate/i.test(h)); return r && i >= 0 ? r.cells[i] : null; };
+    const tables = {};
+    for (const [who, p] of [['Harbour Mutual', HM], ['Cedar Valley', CV]]) {
+      await p.getByRole('button', { name: 'Market Survey', exact: true }).first().click();
+      await p.waitForSelector('[data-testid="market-survey"] [data-testid="teams-table"] tr', { timeout: 30000 });
+      tables[who] = await viewOf(p, '[data-testid="market-survey"]', 'Property');
+    }
+    await host.click('[data-testid="host-tab-teams"]');
+    await host.waitForSelector('[data-testid="teams-table"] tr');
+    tables.host = await viewOf(host, HOST_SCOPE, 'Property');
+    tables.statement = await statementSection(HM, 'Property');
+    const cells = Object.fromEntries(Object.entries(tables).map(([k, t]) => [k, rateCell(t, 'Harbour Mutual')]));
+    const m = NOTE.exec(cells['Harbour Mutual'] ?? '');
+    const num = x => Number(String(x).replace(/,/g, ''));
+    ok(m !== null && num(m[2]) > num(m[1]),
+      'assessment note: Harbour Mutual\'s row reads "<locked rate> (<rate with assessment> with assessment)", the second above the first', cells['Harbour Mutual'] ?? '');
+    ok(Object.values(cells).every(c => c === cells['Harbour Mutual']),
+      'assessment note: the same on Cedar Valley\'s survey, the host\'s Teams table and the statement\'s Market Survey section', JSON.stringify(cells));
+    const cvCells = Object.values(tables).map(t => rateCell(t, 'Cedar Valley'));
+    ok(cvCells.every(c => c && !/with assessment/.test(c)), 'assessment note: Cedar Valley, which did not assess, carries no note', JSON.stringify(cvCells));
+    // CONTROL: year 2's table (before the assessment) carries no note.
+    await HM.getByRole('button', { name: 'Market Survey', exact: true }).first().click();
+    await HM.waitForSelector('[data-testid="market-survey"] [data-testid="teams-table"] tr', { timeout: 30000 });
+    await selectYear(HM, '[data-testid="market-survey"]', 2);
+    const y1Cell = rateCell(await viewOf(HM, '[data-testid="market-survey"]', 'Property'), 'Harbour Mutual');
+    ok(y1Cell !== null && !NOTE.test(y1Cell), 'assessment note control: the table for the year before the assessment carries no note', y1Cell ?? '');
   }
 
   ok(hasViewer, 'a viewer joined and was checked');

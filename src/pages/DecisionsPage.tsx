@@ -8,7 +8,8 @@ import AllocationBar from '../components/AllocationBar';
 import { SLIDER_RANGES, ASSET_ALLOCATION_DEFAULT } from '../data/defaultAssumptions';
 import { formatCurrency } from '../utils/formatters';
 import { roundStartDecisions } from '../utils/decisionDefaults';
-import { dividendAssessmentBasis, dividendPaid } from '../utils/dividendAssessment';
+import { dividendAssessmentBasis, dividendAssessmentStops, dividendPaid } from '../utils/dividendAssessment';
+import { ASSESSMENT_REASON, type AssessmentLimit } from '../utils/assessmentRules';
 import { hasTractableCeded } from '../utils/reinsuranceDisplay';
 import { optionPrice, reinsuranceOptionIds, reinsuranceOptionsFor } from '../utils/reinsuranceOptions';
 import { bookExposureOf, bookRiskOf, isRoster, shockBaseOf, type Book } from '../utils/lineHelpers';
@@ -78,6 +79,11 @@ interface DecisionsPageProps {
   underwriting?: UnderwritingFigures | null;
   /** The risk control slider's cost, in dollars — derivations.ts's riskControlCost. */
   riskControlCost?: number | null;
+  /**
+   * THE LINE'S ASSESSMENT THIS YEAR (utils/assessmentRules assessmentLimit): null
+   * or absent in a game without the rules, where an assessment is unlimited.
+   */
+  assessmentLimit?: AssessmentLimit | null;
 }
 
 // THE FUNDING SLIDER'S LABELS: THE PERCENTAGE ALONE — "(80%)". The descriptive
@@ -106,7 +112,7 @@ function resetLineToDefaults(decisions: DecisionSet, line: CoverageLine, shocks:
 /** Every round, year 1 included, opens at the reset (decisionDefaults resetDecisionSet). */
 const RESET_NOTE = 'Every decision starts each year at the reset — funding at Expected, no cover, 0% sliders, no dividend or assessment, the default asset mix — so set them again before you lock.';
 
-export default function DecisionsPage({ decisions, onChange, yearNumber, programYear, disabled = false, lineView, lineLoanInfo, lastLineResult, fundingConsequence, book, memberLossHistory, shocks = true, underwriting = null, riskControlCost = null }: DecisionsPageProps) {
+export default function DecisionsPage({ decisions, onChange, yearNumber, programYear, disabled = false, lineView, lineLoanInfo, lastLineResult, fundingConsequence, book, memberLossHistory, shocks = true, underwriting = null, riskControlCost = null, assessmentLimit = null }: DecisionsPageProps) {
   // Pool tab: ONE pool-wide decision now — the investment allocation. The
   // risk-control card that sat beside it has moved onto each line as a slider.
   if (lineView === 'pool') {
@@ -138,8 +144,9 @@ export default function DecisionsPage({ decisions, onChange, yearNumber, program
     onChange({ ...decisions, byLine: { ...decisions.byLine, [selectedLine]: { ...d, fundingConfidenceLevel: v, fundingAtExpected: false } } });
   const setFundingAtExpected = () => set('fundingAtExpected', true);
 
-  // COMBINED DIVIDEND/ASSESSMENT CONTROL, IN DOLLARS: one slider, zero at
-  // centre, $1M a notch — positive a dividend, negative an assessment.
+  // COMBINED ASSESSMENT/DIVIDENDS CONTROL, IN DOLLARS: one slider, zero at
+  // centre, $1M a notch, its last stop on each side the exact limit —
+  // positive a dividend, negative an assessment.
   // dividendAmount and assessmentAmount stay separate engine fields — setting
   // one always zeros the other, so both in one year is structurally impossible.
   // Assessments remain OUTSIDE totalMemberCharge in the engine (unchanged) —
@@ -166,10 +173,29 @@ export default function DecisionsPage({ decisions, onChange, yearNumber, program
   // THIS LINE'S OPENING SURPLUS for the year: last year's endingSurplus carried
   // forward (simulationEngine assigns `updatedLineState.surplus =
   // result.endingSurplus`). A dividend is limited to it (dividendPaid, the
-  // engine's own rule); an assessment is charged in full whatever it is.
+  // engine's own rule). Under the assessment rules an assessment is its mirror:
+  // only on a negative surplus, limited to the deficit (assessmentRules);
+  // otherwise it is charged in full whatever the surplus.
   // Undefined only before the pre-game has produced anything.
   const openingSurplus = lastLineResult ? lastLineResult.endingSurplus : null;
-  const dividendAssessmentMax = selectedLoanInfo.dividendBlocked ? 0 : SLIDER_RANGES.dividendAssessment.max;
+  // THE SLIDER ENDS AT WHAT THE YEAR CAN MOVE (dividendAssessmentStops): whole
+  // $1M steps, the last stop on each side the exact limit, so the label above
+  // the slider is the amount paid or charged.
+  //   DIVIDEND side: the surplus available (dividendPaid's own cap), at most
+  //   $15M; none when it is zero or below, or the line carried a negative
+  //   surplus in. Before the pre-game has produced anything, the full $15M.
+  //   ASSESSMENT side (utils/assessmentRules): the line's limit — the deficit,
+  //   at most $15M; none when it may not assess. Off the rules, the full $15M.
+  // ⚠ A DECISION SAVED OR LOCKED BEFORE THE STOPS (a $2M lock on a $1.55M
+  // deficit) is not rewritten: the slider shows it held to the stops, and the
+  // engine's clamp (worlds.ts clampAssessments) charges the same held amount.
+  const rangeMax = SLIDER_RANGES.dividendAssessment.max;
+  const dividendAssessmentMax = selectedLoanInfo.dividendBlocked ? 0
+    : openingSurplus === null ? rangeMax : Math.min(rangeMax, dividendAssessmentBasis(openingSurplus));
+  const assessmentSideMax = !assessmentLimit ? -SLIDER_RANGES.dividendAssessment.min
+    : assessmentLimit.kind === 'allowed' ? assessmentLimit.limit : 0;
+  const sliderStops = dividendAssessmentStops(assessmentSideMax, dividendAssessmentMax, SLIDER_RANGES.dividendAssessment.step);
+  const shownDividendAssessment = Math.min(Math.max(dividendAssessmentValue, sliderStops[0]), sliderStops[sliderStops.length - 1]);
 
   return (
     <div className="max-w-screen-2xl mx-auto px-4 py-6 space-y-6">
@@ -186,12 +212,12 @@ export default function DecisionsPage({ decisions, onChange, yearNumber, program
         )}
       </div>
 
-      {/* ⚠ LEFT: Underwriting, Risk Control, then Dividends and Assessments at
+      {/* ⚠ LEFT: Underwriting, Risk Control, then Assessment and Dividends at
           the foot. RIGHT: Pricing & Funding, then Reinsurance beneath it. */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
         {/* ⚠ EACH COLUMN IS ONE GRID CELL holding its cards, so every card sits
             DIRECTLY UNDER the one above it in its own column rather than wherever
-            the grid's flow would drop it. Dividends and Assessments is the left
+            the grid's flow would drop it. Assessment and Dividends is the left
             column's last card, the left column's width. */}
         <div className="space-y-5">
         <SectionCard title="Growth & Underwriting" icon={<TrendingUp size={16} />}>
@@ -267,9 +293,12 @@ export default function DecisionsPage({ decisions, onChange, yearNumber, program
           />
         </SectionCard>
 
-        <SectionCard title="Dividends and Assessments" icon={<DollarSign size={16} />}>
-          <SliderInput label="Dividend / Assessment" value={dividendAssessmentValue} min={SLIDER_RANGES.dividendAssessment.min} max={dividendAssessmentMax} step={SLIDER_RANGES.dividendAssessment.step} onChange={setDividendAssessment} formatValue={dividendAssessmentDisplay} leftLabel="Assessment" rightLabel="Dividend" valueColor={dividendAssessmentValue > 0 ? 'text-emerald-600' : dividendAssessmentValue < 0 ? 'text-red-600' : 'text-gray-500'} disabled={disabled} helpText="One combined control, in dollars, $1M a notch: positive returns money to members as a dividend, paid out of surplus and limited to the surplus available; negative charges members an assessment beyond premium, in full whatever the surplus. Exactly one may apply in a given year. Assessments are never counted toward the loss ratio of the members being billed." />
-          <DividendAssessmentNote openingSurplus={openingSurplus} amount={dividendAssessmentValue} blocked={selectedLoanInfo.dividendBlocked} />
+        <SectionCard title="Assessment and Dividends" icon={<DollarSign size={16} />}>
+          <SliderInput label="Assessment/Dividends" testId="dividend-assessment-slider" value={shownDividendAssessment} min={sliderStops[0]} max={sliderStops[sliderStops.length - 1]} step={SLIDER_RANGES.dividendAssessment.step} stops={sliderStops} onChange={setDividendAssessment} formatValue={dividendAssessmentDisplay} leftLabel="Assessment" rightLabel="Dividend" valueColor={shownDividendAssessment > 0 ? 'text-emerald-600' : shownDividendAssessment < 0 ? 'text-red-600' : 'text-gray-500'} disabled={disabled} helpText={assessmentLimit
+            ? 'One combined control, in dollars, $1M a step, its last stop on each side the exact amount allowed: negative charges members an assessment beyond premium; positive returns money to members as a dividend. An assessment is available only on a line whose surplus is negative, up to the amount that brings it back to zero, and never in the final year; a dividend is paid out of surplus, up to the surplus available. Members compare the pool\u2019s rate with the assessment added. Exactly one may apply in a given year. Assessments are never counted toward the loss ratio of the members being billed.'
+            : 'One combined control, in dollars, $1M a step, its last stop on each side the exact amount allowed: negative charges members an assessment beyond premium, in full whatever the surplus; positive returns money to members as a dividend, paid out of surplus, up to the surplus available. Exactly one may apply in a given year. Assessments are never counted toward the loss ratio of the members being billed.'} />
+          {assessmentLimit && <AssessmentLimitNote limit={assessmentLimit} />}
+          <DividendAssessmentNote openingSurplus={openingSurplus} amount={shownDividendAssessment} blocked={selectedLoanInfo.dividendBlocked} assessmentCap={assessmentLimit ? assessmentSideMax : null} />
           <p data-testid="dividend-assessment-note" className="text-xs text-gray-500 -mt-3">
             A dividend reduces the Pool&rsquo;s net position; an assessment increases it.
           </p>
@@ -1043,31 +1072,56 @@ function RiskControlIncentives({ line, value, onChange, disabled, cost }: {
 }
 
 // ============================================================================
+// THE LINE'S ASSESSMENT LIMIT, OR WHY IT HAS NONE (pr/assessment-rules): one
+// line under the slider, in a game with the rules only.
+// The dividend's mirror, said the same way:
+//   Assessment limit: up to $4.20M (this line's surplus is −$4.20M)
+//   Assessments are only available when this line's surplus is negative.
+//   Assessments aren't available in the final year.
+function AssessmentLimitNote({ limit }: { limit: AssessmentLimit }) {
+  const text = limit.kind === 'allowed'
+    ? `Assessment limit: up to ${formatCurrency(limit.limit, true)} (this line\u2019s surplus is \u2212${formatCurrency(-limit.surplus, true)})`
+    : limit.kind === 'final-year' ? ASSESSMENT_REASON['final-year'] : ASSESSMENT_REASON['not-negative'];
+  return (
+    <p data-testid="assessment-limit" data-kind={limit.kind} className={`text-xs -mt-3 ${limit.kind === 'allowed' ? 'text-red-600' : 'text-gray-500'}`}>
+      {text}
+    </p>
+  );
+}
+
 // WHAT THE DIVIDEND / ASSESSMENT SLIDER PAYS OR CHARGES, IN DOLLARS.
 //
 //   Surplus available: $52.4M   Dividend paid: $3.00M              green
-//   Surplus available: $1.2M    Dividend paid: $1.20M (limited to the surplus available)
-//   Surplus available: $0       Assessment charged: $5.00M          red
+//   Surplus available: $1.2M    Dividend paid: $1.20M              (the slider's last stop)
+//   Surplus available: $0       Assessment charged: $1.55M          red
 //   Surplus available: $52.4M   No dividend or assessment           gray
+//
+// The amount given is the one the slider shows, which its stops already hold
+// to the limit, so the brackets "(limited to the surplus available)" and
+// "(limited to the deficit)" appear only if an amount above the limit ever
+// reaches it.
 //
 // ⚠ THE DOLLARS ARE THE ENGINE'S. A dividend goes through dividendPaid — the
 // function simulationEngine calls — so a dividend above the surplus shows the
 // capped amount actually paid, and says so; an assessment is charged in full
-// whatever the surplus (assessmentCharged), so a pool with none can still assess.
+// whatever the surplus (assessmentCharged) in a game without the assessment
+// rules; with them, `assessmentCap` is the line's limit (the engine's clamp), so
+// an assessment above the deficit shows the capped amount, as a dividend does.
 // ============================================================================
-function DividendAssessmentNote({ openingSurplus, amount, blocked }: { openingSurplus: number | null; amount: number; blocked: boolean }) {
+function DividendAssessmentNote({ openingSurplus, amount, blocked, assessmentCap = null }: { openingSurplus: number | null; amount: number; blocked: boolean; assessmentCap?: number | null }) {
   if (openingSurplus === null) return null;
   const available = dividendAssessmentBasis(openingSurplus);
   const isDividend = amount > 0;
   const isAssessment = amount < 0;
   const paid = isDividend ? dividendPaid(amount, openingSurplus, blocked) : 0;
+  const charged = isAssessment ? (assessmentCap === null ? -amount : Math.min(-amount, assessmentCap)) : 0;
   const tone = isDividend ? 'text-emerald-600' : isAssessment ? 'text-red-600' : 'text-gray-500';
   return (
     <p data-testid="dividend-assessment-dollars" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 -mt-3">
       <span>Surplus available: {formatCurrency(available, true)}</span>
       <span className={`font-semibold ${tone}`}>
         {isDividend && `Dividend paid: ${formatCurrency(paid, true)}${paid < amount ? ' (limited to the surplus available)' : ''}`}
-        {isAssessment && `Assessment charged: ${formatCurrency(-amount, true)}`}
+        {isAssessment && `Assessment charged: ${formatCurrency(charged, true)}${charged < -amount ? ' (limited to the deficit)' : ''}`}
         {!isDividend && !isAssessment && 'No dividend or assessment'}
       </span>
     </p>

@@ -14,6 +14,22 @@ interface SliderInputProps {
   rightLabel?: string;
   valueColor?: string;
   disabled?: boolean;
+  /**
+   * THE SLIDER'S STOPS, when they are not evenly spaced (ascending): the value
+   * snaps to the nearest one, and the arrow, Page and Home/End keys walk them.
+   * The input stays in the value's own units from the first stop to the last,
+   * so a value set on it directly still lands on a stop. Without stops, the
+   * slider moves by `step` from `min` to `max`, as before.
+   */
+  stops?: readonly number[];
+  testId?: string;
+}
+
+/** The stop nearest `v` (the lower one on a tie). */
+function nearestStop(stops: readonly number[], v: number): number {
+  let best = stops[0];
+  for (const s of stops) if (Math.abs(s - v) < Math.abs(best - v)) best = s;
+  return best;
 }
 
 export default function SliderInput({
@@ -29,7 +45,21 @@ export default function SliderInput({
   rightLabel,
   valueColor = 'text-blue-600',
   disabled = false,
+  stops,
+  testId,
 }: SliderInputProps) {
+  const stepped = stops && stops.length > 0 ? stops : null;
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!stepped) return;
+    const i = stepped.indexOf(nearestStop(stepped, value));
+    const to = e.key === 'ArrowLeft' || e.key === 'ArrowDown' || e.key === 'PageDown' ? i - 1
+      : e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'PageUp' ? i + 1
+      : e.key === 'Home' ? 0 : e.key === 'End' ? stepped.length - 1 : null;
+    if (to === null) return;
+    e.preventDefault();
+    const next = stepped[Math.max(0, Math.min(stepped.length - 1, to))];
+    if (next !== value) onChange(next);
+  };
   const [showHelp, setShowHelp] = React.useState(false);
   const display = formatValue ? formatValue(value) : String(value);
 
@@ -62,12 +92,14 @@ export default function SliderInput({
       </div>
       <input
         type="range"
-        min={min}
-        max={max}
-        step={step}
+        min={stepped ? stepped[0] : min}
+        max={stepped ? stepped[stepped.length - 1] : max}
+        step={stepped ? 'any' : step}
         value={value}
         disabled={disabled}
-        onChange={e => onChange(parseFloat(e.target.value))}
+        data-testid={testId}
+        onKeyDown={onKeyDown}
+        onChange={e => { const v = parseFloat(e.target.value); onChange(stepped ? nearestStop(stepped, v) : v); }}
         className="w-full h-1.5 bg-gray-200 rounded-full appearance-none cursor-pointer accent-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
       />
       {(leftLabel || rightLabel) && (

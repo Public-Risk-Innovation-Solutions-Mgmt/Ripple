@@ -2,6 +2,7 @@ import React, { useState, useCallback } from 'react';
 
 import type { GameState, GameSetupSettings, DecisionSet, StartingFinancials, Member, CoverageLine, LineView } from './types/simulation';
 import { openSoloInstance } from './utils/soloGame';
+import { ASSESSMENT_RULES } from './data/pricingParameters';
 import type { ScheduledShock } from './types/shocks';
 import { gameShocksOn } from './utils/shockLosses';
 import { openWorlds, playWorldsYear, settleWorldsYear, commitSettledYear, type SettledYear, type WorldsYear } from './utils/worlds';
@@ -171,7 +172,11 @@ export default function App() {
   const handleStartGame = useCallback((settings: GameSetupSettings, test?: { schedule: ScheduledShock[] }) => {
     // THE SHOCK SCHEDULE IS DRAWN HERE, ONCE (or, for Test player, is the one the
     // player set), and rides on the instance into the save and every world.
-    const { setup, instance } = openSoloInstance(settings, test);
+    const { setup: opened0, instance } = openSoloInstance(settings, test);
+    // THE ASSESSMENT RULES (pr/assessment-rules; utils/assessmentRules): every
+    // game started from here plays them, single player and Test player alike. A
+    // save from before carries no flag and keeps the old rule.
+    const setup: GameSetupSettings = { ...opened0, assessmentRules: ASSESSMENT_RULES.version };
     // Stage 2.10: each active line simulates its own 3-year pre-game past
     // through the real engine; the ending state is the Year 1 opening position.
     const { poolState, startingFinancials: sf, priorHistory, earlyPreGameHistory } = runPriorHistory(instance, setup);

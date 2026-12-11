@@ -69,6 +69,7 @@ import RateIndicationPage from '../pages/RateIndicationPage';
 import ModelPage from '../pages/ModelPage';
 import { isHiddenTab, topBarTabs } from './tabs';
 import type { TeamMarketShareOfYear } from '../session/contract';
+import { assessmentLimit } from '../utils/assessmentRules';
 
 const AUDIT_TAB: TabId = 'audit';
 const SPREADSHEET_TAB: TabId = 'spreadsheet';
@@ -387,6 +388,7 @@ export default function GameShell({
             book={d.decisionLineBook}
             underwriting={d.underwriting}
             riskControlCost={d.riskControlCost}
+            assessmentLimit={lineView !== 'pool' ? assessmentLimit(gameState, lineView) : null}
           />
         )}
 

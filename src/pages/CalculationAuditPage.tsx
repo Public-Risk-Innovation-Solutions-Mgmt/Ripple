@@ -1459,7 +1459,7 @@ function buildAssumptionRows(): AuditRow[] {
       metric: 'Slider Ranges',
       value:
         `Funding Confidence Level: ${formatSliderPct(SLIDER_RANGES.fundingConfidenceLevel)}\n` +
-        `Dividend / Assessment (combined, in dollars): Min ${formatCurrency(SLIDER_RANGES.dividendAssessment.min)}, Max ${formatCurrency(SLIDER_RANGES.dividendAssessment.max)}, Step ${formatCurrency(SLIDER_RANGES.dividendAssessment.step)}\n` +
+        `Assessment/Dividends (combined, in dollars; the last stop on each side is the exact amount allowed): Min ${formatCurrency(SLIDER_RANGES.dividendAssessment.min)}, Max ${formatCurrency(SLIDER_RANGES.dividendAssessment.max)}, Step ${formatCurrency(SLIDER_RANGES.dividendAssessment.step)}\n` +
         `Risk Control %: ${formatSliderPct(SLIDER_RANGES.riskControlPct)}\n` +
         `Asset Allocation Default: Cash ${ASSET_ALLOCATION_DEFAULT.cashPct}% / Bonds ${ASSET_ALLOCATION_DEFAULT.bondsPct}% / Equities ${ASSET_ALLOCATION_DEFAULT.equitiesPct}%`,
       formula: 'Player decision slider configuration.',

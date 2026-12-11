@@ -39,6 +39,7 @@
 // concurrent write conflict. It stays the ETag. See src/session/server/keys.ts.
 //
 // Run: npx tsx scripts/tools/session-stub-server.ts --port 4100
+//      (add --older-rooms to store every room as one from before the assessment rules)
 // ============================================================================
 
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -81,6 +82,8 @@ Object.defineProperty(globalThis, 'navigator', { value: undefined, configurable:
 
 // No fake latency: the wire supplies the real thing now.
 const transport = new LocalSessionTransport({ latencyMs: 0 });
+/** `--older-rooms`: rooms are stored without the assessment rules (a room from before them). */
+const OLDER_ROOMS = process.argv.includes('--older-rooms');
 
 // ---------------------------------------------------------------- errors
 
@@ -191,6 +194,17 @@ export function createStubServer() {
         // this handler yields again. That is the whole of the stub's
         // concurrency control — see the header for why Lambda cannot have it.
         const result = await (transport[endpoint] as (r: unknown) => Promise<unknown>)(payload);
+        // --older-rooms (pr/assessment-rules): every room this stub creates is
+        // stored as one from before the assessment rules, so a driver can play
+        // the older, unlimited rule over the wire.
+        if (OLDER_ROOMS && endpoint === 'createRoom') {
+          const made = result as { code: string; room: { assessmentRules?: number } };
+          const k = ROOM_KEY_PREFIX + made.code;
+          const rec = JSON.parse(store.getItem(k)!) as { assessmentRules?: number };
+          delete rec.assessmentRules;
+          store.setItem(k, JSON.stringify(rec));
+          delete made.room.assessmentRules;
+        }
         send(res, 200, result);
       } catch (e) {
         if (isSessionError(e)) {

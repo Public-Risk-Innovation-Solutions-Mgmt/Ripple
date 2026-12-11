@@ -98,8 +98,11 @@ async function checkHowToPlay(page, s, mode, years) {
     `${mode}: How to Play carries its five sections`);
   const labels = await page.locator('[data-testid="document-body"] strong').allInnerTexts();
   ok(JSON.stringify(labels.map(l => l.trim())) === JSON.stringify(['Funding (by coverage program)', 'Reinsurance (by coverage program)',
-    'Underwriting (by coverage program)', 'Risk Control (by coverage program)', 'Investments (Pool-wide)', 'Dividends and assessments (Pool-wide)']),
+    'Underwriting (by coverage program)', 'Risk Control (by coverage program)', 'Investments (Pool-wide)', 'Assessment and dividends (by coverage program)']),
   `${mode}: the six decisions are bold labels`, labels.join(' | '));
+  // THE ASSESSMENT RULES (pr/assessment-rules): the dividends line names the limit.
+  ok(/An assessment is allowed only on a program whose surplus is negative, up to the amount that brings it back to zero, and never in the final year\./.test(text),
+    `${mode}: the assessment and dividends line says: only on a negative surplus, up to the amount that brings it back to zero, never in the final year`);
 }
 
 (async () => {
