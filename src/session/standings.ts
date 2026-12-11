@@ -30,6 +30,8 @@ import type { CoverageLine } from '../types/simulation';
 /** The host's Teams table's own figures — every one it reads, and no other. */
 export const STANDING_FIELDS = [
   'endingSurplus', 'premiumToSurplus', 'ratePer100', 'rateChange', 'adminExpenseRatio', 'yearCombinedRatio',
+  // pr/assessment-rules: present only on a line that assessed in a room with the rules.
+  'assessedRatePer100',
 ] as const satisfies readonly (keyof TeamYearFigures)[];
 
 function standingFigures(f: TeamYearFigures): StandingFigures {

@@ -41,6 +41,26 @@ import { clfFor } from '../../utils/fundingConsequence';
 import type { CoverageLine } from '../../types/simulation';
 import type { RoomView, TeamLineDecisions, TeamView, TeamYearSummary } from '../index';
 import { teamDisplayName } from '../contract';
+import { ASSESSMENT_REASON, assessmentLimitsFromSummary, type AssessmentLimit } from '../../utils/assessmentRules';
+
+/**
+ * THE LIMIT THAT APPLIED TO A TEAM'S ASSESSMENT ON THE LINE IN `year`, in a room
+ * with the assessment rules (RoomView.assessmentRules): off the summary the team
+ * posted for the year before, as the server's market step reads it. Null in a
+ * room without them.
+ */
+function limitFor(room: RoomView, team: TeamView, line: CoverageLine, year: number): AssessmentLimit | null {
+  if (room.assessmentRules !== 2) return null;
+  return assessmentLimitsFromSummary(team.resultsByYear?.[String(year - 1)], [line], year >= room.yearCount)[line] ?? null;
+}
+
+/** The limit, said in one line for the cell's tooltip. */
+function limitText(l: AssessmentLimit): string {
+  if (l.kind === 'allowed') return `Limit for the year: up to ${formatCurrency(l.limit, true)} (this line\u2019s surplus was \u2212${formatCurrency(-l.surplus, true)}).`;
+  if (l.kind === 'final-year') return ASSESSMENT_REASON['final-year'];
+  if (l.kind === 'not-negative') return `No assessment was available: ${ASSESSMENT_REASON['not-negative'].charAt(0).toLowerCase()}${ASSESSMENT_REASON['not-negative'].slice(1)}`;
+  return 'The year before was not posted, so its limit is not known here.';
+}
 
 // The dividend and the assessment, in dollars. A record posted before they were
 // dollars carries dividendPct/assessmentPct instead, and reads as none.
@@ -96,7 +116,7 @@ interface Flag { key: string; label: string; title: string }
  * worth a host's attention and the one a "declined everything" test would
  * miss entirely. The count says how exposed, the tooltip says which bands.
  */
-function flagsFor(line: CoverageLine, d: TeamLineDecisions): Flag[] {
+function flagsFor(line: CoverageLine, d: TeamLineDecisions, limit: AssessmentLimit | null = null): Flag[] {
   const out: Flag[] = [];
 
   if (clfFor(line, d.confidenceLevel, d.atExpected) < 1) {
@@ -127,7 +147,8 @@ function flagsFor(line: CoverageLine, d: TeamLineDecisions): Flag[] {
     out.push({
       key: 'assessment',
       label: `Assessment ${money(assOf(d))}`,
-      title: 'An assessment calls surplus from members; flagged for the same reason as a dividend.',
+      title: 'An assessment calls surplus from members; flagged for the same reason as a dividend.'
+        + (limit ? ` ${limitText(limit)}` : ''),
     });
   }
   return out;
@@ -236,7 +257,7 @@ export default function HostDecisionsTab({ room }: Props) {
                 <th className="px-3 py-2 font-medium">Non-renewal</th>
                 <th className="px-3 py-2 font-medium">New members</th>
                 <th className="px-3 py-2 font-medium">Risk control</th>
-                <th className="px-3 py-2 font-medium">Dividend / assessment</th>
+                <th className="px-3 py-2 font-medium">Assessment/Dividends</th>
                 <th className="px-3 py-2 font-medium">Investments</th>
               </tr>
             </thead>
@@ -258,7 +279,7 @@ export default function HostDecisionsTab({ room }: Props) {
                           {SPAN_NOTE[state.kind]}
                         </td>
                       ) : (
-                        <DecisionCells line={effectiveLine} d={state.d} />
+                        <DecisionCells line={effectiveLine} d={state.d} limit={limitFor(room, team, effectiveLine, effectiveYear)} />
                       )}
                     </tr>
                     {open && (
@@ -279,8 +300,8 @@ export default function HostDecisionsTab({ room }: Props) {
   );
 }
 
-function DecisionCells({ line, d }: { line: CoverageLine; d: TeamLineDecisions }) {
-  const flags = flagsFor(line, d);
+function DecisionCells({ line, d, limit }: { line: CoverageLine; d: TeamLineDecisions; limit: AssessmentLimit | null }) {
+  const flags = flagsFor(line, d, limit);
   const flagged = (key: string) => flags.some(f => f.key === key);
   const mark = (key: string) =>
     flagged(key) ? 'rounded bg-amber-50 font-medium text-amber-700' : 'text-black';

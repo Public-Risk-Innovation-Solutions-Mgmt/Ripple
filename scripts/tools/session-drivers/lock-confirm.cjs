@@ -27,11 +27,18 @@
 //
 // 4. Single player, in a window 420px tall: the box fits inside the window and
 //    scrolls, and "Lock decisions" can be scrolled to.
+//
+// THE ASSESSMENT RULES (pr/assessment-rules): every new game and room plays
+// them, and GL is healthy in year 1, so a $3M assessment is not available there.
+// In each mode the Decisions page says so on GL ("Assessments are only available
+// when this line's surplus is negative.") and the slider stops at $0; the $3M path above is then played on a
+// game from before the rules — the solo save with its flag taken off
+// (olderRulesSave), the hosted room on a stub started --older-rooms.
 // ============================================================================
 const zlib = require('node:zlib');
 const net = require('node:net');
 const { spawn } = require('node:child_process');
-const { BASE, REPO, launchBrowser, requireServer } = require('./_shared.cjs');
+const { BASE, REPO, launchBrowser, requireServer, olderRulesSave, assessmentLimitShown, DIV_SLIDER } = require('./_shared.cjs');
 
 let passed = 0, failed = 0;
 const ok = (cond, label, detail = '') => {
@@ -55,13 +62,25 @@ async function setAssessment(page, v) {
   await page.getByRole('button', { name: 'Decisions', exact: true }).first().click();
   await page.getByRole('button', { name: 'General Liability', exact: true }).first().click();
   await page.waitForTimeout(400);
-  await page.locator('input[type="range"][min="-15000000"]').first().evaluate((el, val) => {
+  await page.locator(DIV_SLIDER).first().evaluate((el, val) => {
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     set.call(el, String(val));
     el.dispatchEvent(new Event('input', { bubbles: true }));
   }, v);
   await page.waitForTimeout(300);
 }
+/** THE RULES ON A HEALTHY GL: the reason line, and the slider held at $0 when asked for -$3M. */
+async function checkHealthyGl(page, mode) {
+  await setAssessment(page, -3e6);
+  const lim = await assessmentLimitShown(page);
+  const value = await page.locator(DIV_SLIDER).first().evaluate(el => ({ v: +el.value, min: +el.min }));
+  const dollars = (await page.locator('[data-testid="dividend-assessment-dollars"]').innerText()).replace(/\s+/g, ' ');
+  ok(lim?.kind === 'not-negative' && /^Assessments are only available when this line.s surplus is negative\.$/.test(lim.text),
+    `${mode}: on a healthy GL the Decisions page says an assessment isn't available`, lim?.text ?? 'no line');
+  ok(value.min === 0 && value.v === 0 && /No dividend or assessment/.test(dollars),
+    `${mode}: and the slider stops at $0 when moved to -$3M`, JSON.stringify(value) + ' ' + dollars);
+}
+
 async function soloStart(page) {
   await page.goto('/solo');
   await page.evaluate(() => localStorage.clear());
@@ -148,7 +167,11 @@ async function soloMode(browser, mode, start) {
   await soloStart(page);
   await start(page);
   await page.waitForSelector('text=Lock Program Year 2027', { timeout: 60000 });
+  await checkHealthyGl(page, mode);
+  const had = await olderRulesSave(page);
+  ok(had, `${mode}: the new game's save carried the rules; taken off, it plays as a save from before them`);
   await setAssessment(page, -3e6);
+  ok(await assessmentLimitShown(page) === null, `${mode}: a save from before the rules shows no assessment line (unlimited)`);
 
   await checkBox(page, mode, 2027);
   const closed = await dismissAllWays(page);
@@ -201,19 +224,48 @@ function freePort() {
     probe.listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => resolve(port)); });
   });
 }
-function startStub(port) {
+function startStub(port, extra = []) {
   return new Promise((resolve, reject) => {
-    const child = spawn('npx', ['tsx', 'scripts/tools/session-stub-server.ts', '--port', String(port)], { cwd: REPO, detached: true });
+    const child = spawn('npx', ['tsx', 'scripts/tools/session-stub-server.ts', '--port', String(port), ...extra], { cwd: REPO, detached: true });
     const bail = setTimeout(() => reject(new Error('stub did not start')), 60000);
     child.stdout.on('data', d => { if (String(d).includes('listening')) { clearTimeout(bail); resolve(child); } });
     child.stderr.on('data', d => process.stdout.write('  [stub:err] ' + d));
   });
 }
 
-async function hostedMode(browser) {
+/** THE RULES IN A ROOM CREATED TODAY (a plain stub): a healthy GL says no, and the slider stops at $0. */
+async function hostedRulesRoom(browser) {
   const port = await freePort();
   const API = `http://localhost:${port}`;
   const stub = await startStub(port);
+  try {
+    const host = await (await browser.newContext({ baseURL: BASE })).newPage();
+    await host.goto(`/host?api=${encodeURIComponent(API)}`);
+    await host.waitForSelector('[data-testid="create-room"]');
+    await host.fill('[data-testid="event-name"]', 'Lock Confirm Rules');
+    await host.selectOption('[data-testid="seed"]', '16');
+    await host.fill('[data-testid="year-count"]', '3');
+    await host.fill('[data-testid="expected-teams"]', '1');
+    await host.click('[data-testid="create-room"]');
+    await host.waitForSelector('[data-testid="room-code"]', { timeout: 30000 });
+    const code = (await host.textContent('[data-testid="room-code"]')).trim();
+    const team = await (await browser.newContext({ baseURL: BASE })).newPage();
+    await team.goto(`/join/${code}?api=${encodeURIComponent(API)}`);
+    await team.waitForSelector('[data-testid="team-picker"]', { timeout: 30000 });
+    await team.fill('[data-testid="team-name"]', 'Harbour Mutual');
+    await team.click('[data-testid="join-team"]');
+    await team.waitForSelector('text=Lock Program Year 2027', { timeout: 180000 });
+    await checkHealthyGl(team, 'hosted (a room created today)');
+  } finally {
+    try { process.kill(-stub.pid); } catch { /* already gone */ }
+  }
+}
+
+async function hostedMode(browser) {
+  const port = await freePort();
+  const API = `http://localhost:${port}`;
+  // A room from before the assessment rules: the $3M path, unlimited.
+  const stub = await startStub(port, ['--older-rooms']);
   try {
     const host = await (await browser.newContext({ baseURL: BASE })).newPage();
     await host.goto(`/host?api=${encodeURIComponent(API)}`);
@@ -247,6 +299,8 @@ async function hostedMode(browser) {
     await team.waitForSelector('[data-testid="session-strip"]', { timeout: 180000 });
     await team.waitForSelector('text=Lock Program Year 2027', { timeout: 120000 });
     await setAssessment(team, -3e6);
+    ok((await read())?.assessmentRules === undefined && await assessmentLimitShown(team) === null,
+      'hosted: a room from before the rules stores none and shows no assessment line (unlimited)');
 
     await checkBox(team, 'hosted', 2027);
     const closed = await dismissAllWays(team);
@@ -295,6 +349,7 @@ async function hostedMode(browser) {
   console.log('\n  hosted');
   if (adminToken) process.env.ADMIN_TOKEN = adminToken;
   const hosted = await launchBrowser();
+  await hostedRulesRoom(hosted);
   await hostedMode(hosted);
   await hosted.close();
   console.log(`\nlock-confirm: ${passed}/${passed + failed} checks passed`);

@@ -46,3 +46,24 @@ export function dividendPaid(amount: number, openingSurplus: number, blocked: bo
 export function assessmentCharged(amount: number): number {
   return Math.max(0, amount);
 }
+
+/**
+ * THE SLIDER'S STOPS (pr/assessment-rules), ascending, in dollars: whole `step`s
+ * from the assessment side's end to the dividend side's end, with the EXACT end
+ * as the last stop on each side — so the slider never shows an amount the year
+ * would not move. A deficit of $7.5M stops at −7.5, −7, …, −1, 0; a surplus of
+ * $1.2M at 0, 1, 1.2.
+ *   assessmentMax  the most it may assess (the line's limit; $15M off the rules)
+ *   dividendMax    the most it may pay (the surplus available, at most $15M; 0
+ *                  when the line carried a negative surplus in)
+ * Both are floored at zero; the list always holds 0.
+ */
+export function dividendAssessmentStops(assessmentMax: number, dividendMax: number, step: number): number[] {
+  const a = Math.max(0, assessmentMax), d = Math.max(0, dividendMax);
+  const out: number[] = [];
+  const lo = Math.floor(a / step + 1e-9), hi = Math.floor(d / step + 1e-9);
+  if (a > lo * step + 0.5) out.push(-a);
+  for (let k = -lo; k <= hi; k++) out.push(k === 0 ? 0 : k * step);
+  if (d > hi * step + 0.5) out.push(d);
+  return out;
+}

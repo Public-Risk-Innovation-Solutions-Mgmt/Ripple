@@ -692,6 +692,15 @@ export interface GameSetupSettings {
    */
   marketModel?: 'residual';
   /**
+   * THE ASSESSMENT RULES (pr/assessment-rules; ASSESSMENT_RULES): 2 on every
+   * room and single-player game created from that change on — an assessment
+   * only on a line whose opening surplus is negative, up to the deficit (the
+   * dividend's mirror), none in the final year, and (a hosted room with
+   * the market on) the market compares the line's rate with the assessment in.
+   * Absent on everything older, which plays the old rule exactly.
+   */
+  assessmentRules?: 2;
+  /**
    * THE SHOCK SWITCH, PINNED AS IT STOOD AT SETUP (wip/mid-game-edits): read by
    * gameShocksOn in place of "is the schedule non-empty", so adding a shock to a
    * game set up without any — or removing the last — cannot flip pricing for

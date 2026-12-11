@@ -73,9 +73,12 @@ export function rateText(f: StandingFigures | undefined, line: CoverageLine, wit
   if (f?.ratePer100 === undefined) return undefined;
   const change = f.rateChange === undefined ? ''
     : ` (${f.rateChange >= 0 ? '+' : '−'}${Math.abs(f.rateChange * 100).toFixed(1)}%)`;
-  const shown = displayRate(line, f.ratePer100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const money = (v: number) => displayRate(line, v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const unit = withUnit || line === 'Property' ? ` ${rateUnitLabel(line)}` : '';
-  return `$${shown}${unit}${change}`;
+  // A LINE THAT ASSESSED (pr/assessment-rules): the locked rate, then the rate
+  // the market compared — "$6.42 ($7.06 with assessment)". Posted only then.
+  const assessed = f.assessedRatePer100 !== undefined ? ` ($${money(f.assessedRatePer100)} with assessment)` : '';
+  return `$${money(f.ratePer100)}${unit}${change}${assessed}`;
 }
 
 /**

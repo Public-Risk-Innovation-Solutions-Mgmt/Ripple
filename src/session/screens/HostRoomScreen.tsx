@@ -470,6 +470,12 @@ export default function HostRoomScreen({ code }: Props) {
                     )}
                   </p>
                 )}
+                {/* pr/assessment-rules: the room's assessment rules, set when it was created. */}
+                <p data-testid="assessment-rules-note" className="mb-3 text-xs text-slate-500">
+                  {room?.assessmentRules === 2
+                    ? <>Assessments: <span className="font-medium text-slate-700">only on a negative surplus, up to the deficit, none in the final year</span>.</>
+                    : <>Assessments: <span className="font-medium text-slate-700">unlimited (older room)</span>.</>}
+                </p>
                 <button
                   type="button"
                   data-testid="advance"

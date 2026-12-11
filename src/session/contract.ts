@@ -352,6 +352,13 @@ export interface TeamYearFigures {
   ratePer100?: number;
   rateChange?: number;
   adminExpenseRatio?: number;
+  /**
+   * THE RATE THE MARKET COMPARED, WITH THE YEAR'S ASSESSMENT IN (pr/assessment-
+   * rules): a LINE's rate × (1 + its assessment ÷ its member charge as struck).
+   * Posted only on a line that assessed, in a room with the rules; the Market
+   * Survey shows it as a note beside the rate. Absent everywhere else.
+   */
+  assessedRatePer100?: number;
 }
 
 /**
@@ -624,7 +631,7 @@ export interface RoomMarketShares {
  * RoomView.marketShares and gets no standings.
  */
 export type StandingFigures = Pick<TeamYearFigures, 'endingSurplus'>
-  & Partial<Pick<TeamYearFigures, 'premiumToSurplus' | 'ratePer100' | 'rateChange' | 'adminExpenseRatio' | 'yearCombinedRatio'>>;
+  & Partial<Pick<TeamYearFigures, 'premiumToSurplus' | 'ratePer100' | 'rateChange' | 'adminExpenseRatio' | 'yearCombinedRatio' | 'assessedRatePer100'>>;
 export interface StandingSummary {
   yearNumber: number;
   calendarYear: number;
@@ -1086,6 +1093,17 @@ export interface RoomView {
    */
   marketScale?: 2;
   /**
+   * THE ASSESSMENT RULES (pr/assessment-rules; utils/assessmentRules): 2 on
+   * every room created from that change on — an assessment only on a line whose
+   * surplus is negative, up to the deficit (the dividend's mirror), none in the
+   * final year; and, with the market on, the market compares
+   * the line's rate with the year's assessment in (MarketLockLine.assessment).
+   * ABSENT on every room created before it, which plays the old rule and
+   * today's market exactly. Stamped by the server at creation; never sent by a
+   * client.
+   */
+  assessmentRules?: 2;
+  /**
    * THE MARKET MODEL (pr/residual-market): the host's Standard / Residual
    * market, set at creation, only with the market on. ONLY 'residual' IS EVER
    * STORED OR SENT: absent — every Standard room, and every room stored before
@@ -1242,6 +1260,24 @@ export interface MarketLockLine {
   newMembers: number;
   /** Non-Renewal: the share of the book dropped this year (0–0.10). Dropped members leave the market. */
   nonRenewal: number;
+  /**
+   * THE YEAR'S ASSESSMENT ON THE LINE, dollars, as the team's engine charges it
+   * — held to the line's limit (utils/assessmentRules clampAssessments). Sent
+   * only in a room with the assessment rules (RoomView.assessmentRules), and
+   * only when the line assesses; absent everywhere else. With `memberCharge`,
+   * the market compares the line at rate × (1 + assessment ÷ memberCharge).
+   */
+  assessment?: number;
+  /** The year's member charge on the line as struck (the rate × the book it is struck on), dollars. Sent with `assessment`. */
+  memberCharge?: number;
+  /**
+   * STORED BY THE SERVER, NEVER SENT: the assessment the step loaded — the
+   * posted one held to the line's limit off the team's own posted year before
+   * (assessmentLimitsFromSummary) — and the rate the step compared. Written on
+   * a line that assessed in a room with the rules; absent everywhere else.
+   */
+  assessmentLoaded?: number;
+  comparedRate?: number;
 }
 export interface MarketLockInput {
   byLine: Partial<Record<CoverageLine, MarketLockLine>>;

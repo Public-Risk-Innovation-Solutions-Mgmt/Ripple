@@ -76,7 +76,7 @@ import { buildStandings } from './standings';
 import type { CoverageLine } from '../types/simulation';
 import { applyGameEdit, GameEditError, startingEdits, startingLevelsByYear } from '../utils/gameEdits';
 import {
-  MARKET_NEW_SCALE_CURRENT, marketLevelOf, marketScaleOf, marketVersionOf, marketYearForAdvance, requestedMarketLevel, requestedMarketModel, requestedMarketVersion, storedMarketModelOf, teamMarketByYear,
+  MARKET_NEW_SCALE_CURRENT, assessmentLimitsForAdvance, marketLevelOf, marketScaleOf, marketVersionOf, marketYearForAdvance, requestedMarketLevel, requestedMarketModel, requestedMarketVersion, storedMarketModelOf, teamMarketByYear,
   validMarketLockInput,
 } from './market';
 
@@ -416,6 +416,8 @@ interface RoomRecord {
   marketVersion?: 'new';
   /** The New version's level table: only 2 is stored; absent (a room created before the rescale) reads 1. */
   marketScale?: 2;
+  /** The assessment rules (RoomView.assessmentRules): stamped at creation; absent on a room from before them. */
+  assessmentRules?: 2;
   /** Market model (pr/residual-market): only 'residual' is stored; absent (Standard, or a room from before the option) reads 'standard'. */
   marketModel?: 'residual';
   /** The decision reset (RoomView.decisionReset): stamped at creation; absent on a room from before it. */
@@ -619,6 +621,7 @@ function roomView(room: RoomRecord, role: CallerRole = 'anonymous', ownTeam?: st
     market: marketLevelOf(room.market),
     ...(marketVersionOf(room.marketVersion) === 'new' ? { marketVersion: 'new' as const } : {}),
     ...(marketScaleOf(room.marketScale) === 2 ? { marketScale: 2 as const } : {}),
+    ...(room.assessmentRules === 2 ? { assessmentRules: 2 as const } : {}),
     ...(storedMarketModelOf(room.marketModel) === 'residual' ? { marketModel: 'residual' as const } : {}),
     ...(room.decisionReset ? { decisionReset: true as const } : {}),
     ...(role === 'host' && room.marketByYear ? { marketByYear: JSON.parse(JSON.stringify(room.marketByYear)) } : {}),
@@ -938,6 +941,8 @@ export class LocalSessionTransport implements SessionTransport {
         ...(marketModel === 'residual' ? { marketModel } : {}),
         // Every room from the decision reset on (RoomView.decisionReset).
         decisionReset: true,
+        // Every room from the assessment rules on (RoomView.assessmentRules).
+        assessmentRules: 2,
         currentYear: 1,
         shocks: req.shocks.map(s => ({ ...s })),
         // ⚠ A ROOM OPENS EMPTY. Teams are created by JOINING, not registered in
@@ -1661,6 +1666,13 @@ export class LocalSessionTransport implements SessionTransport {
             latest: room.decisionReset ? marketInputForYear(t, room.currentYear) : latestMarketInput(t, room.currentYear),
           })),
           previous: room.marketByYear?.[String(room.currentYear - 1)],
+          // THE ASSESSMENT RULES (RoomView.assessmentRules): each team's limits off
+          // its own posted year before; a room without them steps as before.
+          ...(room.assessmentRules === 2 ? {
+            assessments: assessmentLimitsForAdvance(
+              Object.fromEntries(room.teams.filter(t => t.joined).map(t => [t.name, t.resultsByYear[String(room.currentYear - 1)]])),
+              room.lines ?? LINE_ORDER, room.currentYear, room.yearCount),
+          } : {}),
         });
         room.marketByYear = { ...(room.marketByYear ?? {}), [y]: stored };
       }

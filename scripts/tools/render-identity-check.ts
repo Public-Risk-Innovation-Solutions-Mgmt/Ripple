@@ -2112,7 +2112,28 @@ const BASELINE = process.env.RENDER_BASELINE
 //                and, on the tab's view, the list losing the two hidden entries
 //                and the Welcome entry's "From the Board of Directors".
 // Nothing outside the Introduction moves. 124 match; this baseline holds 154.
-  ?? path.join(__dirname, '../../baselines/RENDER_IDENTITY_v164.json');
+// v165: THE ASSESSMENT RULES (pr/assessment-rules, on aws 95dde06). Every new
+// game plays them (an assessment only on a line whose surplus is negative, up
+// to the deficit, never in the final year), and the Assessment/Dividends slider
+// moves in whole $1M steps with its last stop on each side the exact limit; the
+// save key is unchanged. The control: aws 95dde06's own build reproduces v164
+// here 154 of 154. 26 of 154 move, and word-diffed (RENDER_TEXT_DIR both sides)
+// each moves by exactly these words and nothing else:
+//   MOVED (18)   Decisions|<line> on all five configurations at y0 and y2 (16
+//                distinct texts): the card "Dividends and Assessments" becomes
+//                "Assessment and Dividends", the slider's "Dividend /
+//                Assessment" becomes "Assessment/Dividends", and one line is
+//                added under the slider: "Assessments are only available when
+//                this line’s surplus is negative." (every line here is healthy).
+//   MOVED (8)    Introduction|doc:How to Play at y0 and y2 — "Dividends and
+//                assessments (Pool-wide)" becomes "Assessment and dividends (by
+//                coverage program)", and one sentence is added: "An assessment
+//                is allowed only on a program whose surplus is negative, up to
+//                the amount that brings it back to zero, and never in the final
+//                year. In a hosted game, members compare your rate with the
+//                assessment added."
+// Nothing else moves. 128 match; this baseline holds 154.
+  ?? path.join(__dirname, '../../baselines/RENDER_IDENTITY_v165.json');
 const WRITE = process.argv.includes('--write');
 const BASE_URL = process.env.RENDER_URL ?? 'http://127.0.0.1:4173';
 // The image ships chromium 1194; a newer `playwright` expects its own build and

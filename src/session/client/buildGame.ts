@@ -35,7 +35,7 @@ import { gameShocksOn } from '../../utils/shockLosses';
 
 export type RoomBuildInputs = Pick<RoomView,
   'seed' | 'yearCount' | 'startingYear' | 'eventName' | 'poolName' | 'shocks' | 'priorDevelopment' | 'developmentLevels'
-  | 'developmentLevelsByYear' | 'shocksOn' | 'marketVersion' | 'market' | 'marketModel'> & Partial<Pick<RoomView, 'teamPoolNames'>>;
+  | 'developmentLevelsByYear' | 'shocksOn' | 'marketVersion' | 'market' | 'marketModel' | 'assessmentRules'> & Partial<Pick<RoomView, 'teamPoolNames'>>;
 
 export interface BuiltTeamGame {
   gameState: GameState;
@@ -89,6 +89,9 @@ function buildTeamGameImpl(
     // THE ROOM'S MARKET MODEL (pr/residual-market): only a Residual market room with the market on writes it
     // (a room cannot be created Residual with the market Off); every other room builds exactly as before.
     ...(r.marketModel === 'residual' && (r.market ?? 'off') !== 'off' ? { marketModel: 'residual' as const } : {}),
+    // THE ROOM'S ASSESSMENT RULES (pr/assessment-rules): only a room created from
+    // them on carries the flag; every other room builds exactly as before.
+    ...(r.assessmentRules === 2 ? { assessmentRules: 2 as const } : {}),
     // ⚠ THE HOST SCHEDULES THE SHOCKS. On the new loss engine a session fires
     // only what the room scheduled and consults no probability; singleplayer
     // leaves this absent and draws from the catalogue. Read by nothing with

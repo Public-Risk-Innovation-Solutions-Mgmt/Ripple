@@ -31,6 +31,7 @@
 // ============================================================================
 
 import { marketModelOf, withMarketModel } from './marketModel';
+import { clampAssessments } from './assessmentRules';
 import { SHOCK_FREE_PRICING, WORLD_COUNT, newLossEngineRuns } from '../data/pricingParameters';
 import { CAPITAL_ADEQUACY_THRESHOLDS } from '../data/defaultAssumptions';
 import { exposureFactor } from '../data/exposureTrend';
@@ -134,7 +135,14 @@ function strikeRatesImpl(gs: GameState, decisions: DecisionSet): Partial<Record<
 }
 
 /** Run the year in every world. Nothing is committed — see settleWorldsYear. */
-function playWorldsYearImpl(gs: GameState, decisions: DecisionSet): WorldsYear {
+function playWorldsYearImpl(gs: GameState, given: DecisionSet): WorldsYear {
+  // ⚠ THE ASSESSMENT RULES' CLAMP (utils/assessmentRules; setup.assessmentRules):
+  // every line's assessment held to its limit on the game's own shown figures,
+  // before anything plays — so every world, the shock-free shadow and every
+  // replay charge the same, whatever the lock said. Not re-clamped in the shadow,
+  // which is handed the game's set (its own history is not the game's). The same
+  // set, untouched, in a game without the rules.
+  const decisions = gs.instance.shockFree ? given : clampAssessments(gs, given);
   // THE SHOCK-FREE SHADOW (SHOCK_FREE_PRICING), played beside the game with the
   // same decisions: from the first year a shock is in force it is this game with
   // nothing firing, and the pure premium is struck from its ledger. Before then

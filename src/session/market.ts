@@ -16,6 +16,8 @@ import {
   type MarketModel, type MarketNewScale, type MarketVersion,
 } from '../data/pricingParameters';
 import type { CoverageLine, MarketLineInput } from '../types/simulation';
+import { DIVIDEND_ASSESSMENT_RANGE } from '../data/pricingParameters';
+import { assessmentLimitsFromSummary, type AssessmentLimit } from '../utils/assessmentRules';
 import { runMarketStep, type MarketTeamInput, type MarketTeamLineResult } from '../utils/market/marketStep';
 import type { MarketLockInput, MarketLockLine, StoredMarketTeamInput, StoredMarketYear } from './contract';
 
@@ -74,13 +76,34 @@ export function validMarketLockInput(x: unknown, lines: readonly CoverageLine[])
   for (const line of lines) {
     const v = (byLine as Record<string, unknown>)[line] as Partial<MarketLockLine> | undefined;
     if (!v || !finitePositive(v.rate) || !finitePositive(v.book) || !finite(v.newMembers) || !finite(v.nonRenewal)) return null;
+    // THE YEAR'S ASSESSMENT (pr/assessment-rules): both figures or neither; an
+    // assessment over the slider's $15M or not positive, or a charge that is not,
+    // makes the input unusable. The server-only fields are never taken from a client.
+    const hasAssessment = v.assessment !== undefined || v.memberCharge !== undefined;
+    if (hasAssessment && (!finitePositive(v.assessment) || v.assessment > DIVIDEND_ASSESSMENT_RANGE.max || !finitePositive(v.memberCharge))) return null;
     out[line] = {
       rate: v.rate, book: v.book,
       newMembers: clamp(v.newMembers, NEW_MEMBERS_SLIDER.min, NEW_MEMBERS_SLIDER.max),
       nonRenewal: clamp(v.nonRenewal, NON_RENEWAL_SLIDER.min, NON_RENEWAL_SLIDER.max),
+      ...(hasAssessment ? { assessment: v.assessment, memberCharge: v.memberCharge } : {}),
     };
   }
   return { byLine: out };
+}
+
+/**
+ * THE YEAR'S ASSESSMENT LIMITS, FOR THE ADVANCE (pr/assessment-rules): each
+ * team's, off the summary it posted for the year before (`posted`, by team
+ * name; absent when it posted none). Year `year` is the room's last when it is
+ * its yearCount. What marketYearForAdvance's `assessments` takes.
+ */
+export function assessmentLimitsForAdvance(
+  posted: Readonly<Record<string, Parameters<typeof assessmentLimitsFromSummary>[0]>>,
+  lines: readonly CoverageLine[], year: number, yearCount: number,
+): { limits: Record<string, Partial<Record<CoverageLine, AssessmentLimit>>> } {
+  const limits: Record<string, Partial<Record<CoverageLine, AssessmentLimit>>> = {};
+  for (const [name, summary] of Object.entries(posted)) limits[name] = assessmentLimitsFromSummary(summary, lines, year >= yearCount);
+  return { limits };
 }
 
 export interface MarketRosterEntry {
@@ -120,6 +143,13 @@ export function marketYearForAdvance(a: {
   year: number;
   roster: readonly MarketRosterEntry[];
   previous?: StoredMarketYear;
+  /**
+   * THE ASSESSMENT RULES (pr/assessment-rules): present only for a room with
+   * them (RoomView.assessmentRules) — each team's line limits for the year, off
+   * its own posted year before (assessmentLimitsFromSummary). Absent, the step
+   * compares the locked rates and stores the inputs exactly as before.
+   */
+  assessments?: { limits: Readonly<Record<string, Partial<Record<CoverageLine, AssessmentLimit>>>> };
 }): StoredMarketYear {
   const inputs: Record<string, StoredMarketTeamInput> = {};
   const missing: string[] = [];
@@ -135,13 +165,28 @@ export function marketYearForAdvance(a: {
       if (!l) continue;
       const prev = a.previous?.result[t.name]?.[line];
       const book = stale && prev ? prev.bookAfter * (1 - prev.engineNonRenewal) : l.book;
-      byLine[line] = { ...l, book };
+      // ⚠ THE LOCKED FIGURES ONLY, off the rules: a room without them stores and
+      // compares exactly what it always did.
+      const plain: MarketLockLine = { rate: l.rate, book, newMembers: l.newMembers, nonRenewal: l.nonRenewal };
+      byLine[line] = plain;
+      // THE ASSESSMENT IN THE COMPARED RATE (pr/assessment-rules): the posted
+      // assessment held to the line's limit — the team's own posted year before
+      // says what it may charge; a line whose figures were never posted is
+      // trusted to the slider's $15M — on a team's own lock of this year only (a
+      // round-start or stale input charges none).
+      const { assessment, memberCharge } = l;
+      if (a.assessments && !stale && !t.latest.reset && assessment !== undefined && memberCharge !== undefined && assessment > 0 && memberCharge > 0) {
+        const lim = a.assessments.limits[t.name]?.[line];
+        const loaded = !lim || lim.kind === 'unknown' ? Math.min(assessment, DIVIDEND_ASSESSMENT_RANGE.max)
+          : lim.kind === 'allowed' ? Math.min(assessment, lim.limit) : 0;
+        byLine[line] = { ...plain, assessment, memberCharge, assessmentLoaded: loaded, comparedRate: plain.rate * (1 + loaded / memberCharge) };
+      }
     }
     inputs[t.name] = { teamNumber: t.teamNumber, fromYear: t.latest.year, stale, ...(t.latest.reset ? { reset: true as const } : {}), byLine };
     teams.push({
       key: keyOf(t.teamNumber),
       lines: Object.fromEntries(Object.entries(byLine).map(([line, l]) => [line, {
-        rate: l!.rate, book: l!.book, newMembers: l!.newMembers, nonRenewal: l!.nonRenewal,
+        rate: l!.comparedRate ?? l!.rate, book: l!.book, newMembers: l!.newMembers, nonRenewal: l!.nonRenewal,
         bookRisk: a.previous?.result[t.name]?.[line as CoverageLine]?.bookRisk ?? 1,
       }])),
     });

@@ -275,6 +275,11 @@ const FAST: string[] = [
                                      //         by exactly $X; a dividend limited to the surplus; a
                                      //         pool at or below zero can assess, not pay; the 31
                                      //         $1M notches — each with a control.
+  'assessment-rules-check',          // ~24s   pr/assessment-rules: the premium-to-surplus limit worked
+                                     //         by hand; the engine charges no more than it on Staff
+                                     //         Retreat; the final year none; off the flag unchanged; the
+                                     //         server's limit off the posted summary equals the engine's —
+                                     //         each with a control.
   'year-walkthrough-check',          // ~21s   the Year Walkthrough: every stage tied to the engine,
                                      //         identical games give identical codes, a changed
                                      //         decision moves only the stages after it, the seed

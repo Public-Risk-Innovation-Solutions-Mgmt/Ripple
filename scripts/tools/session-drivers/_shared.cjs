@@ -310,4 +310,75 @@ async function checkLobbyButtons(ok, pages, host) {
   }
 }
 
-module.exports = { BASE, REPO, launchBrowser, requireServer, asPlayer, asAdmin, statementPdfDiffs, lockAndConfirm, lobbyButtonCount, checkLobbyButtons };
+/**
+ * A SAVE FROM BEFORE THE ASSESSMENT RULES (pr/assessment-rules): the single
+ * player / Test player game in this page's save, its setup's `assessmentRules`
+ * taken off, written back and the page reloaded — the older, unlimited rule.
+ * Resolves to whether the save held the flag before.
+ */
+async function olderRulesSave(page) {
+  let was = false;
+  const had = await editSave(page, gs => { was = gs.setup?.assessmentRules === 2; delete gs.setup.assessmentRules; });
+  return had && was;
+}
+
+/**
+ * EDIT THE SINGLE PLAYER / TEST PLAYER SAVE IN PLACE: `fn` is handed the saved (and the envelope)
+ * game state to change; it is written back and the page reloaded. Resolves to
+ * whether there was a save.
+ */
+async function editSave(page, fn) {
+  const zlib = require('node:zlib');
+  // ⚠ LET A PENDING SAVE LAND FIRST (saveScheduler, SAVE_DEBOUNCE_MS 400): a
+  // change still waiting to be written is flushed when the page unloads, and
+  // would overwrite the edit on the reload below.
+  await page.waitForTimeout(1500);
+  const had = await page.evaluate(() => Object.keys(localStorage).find(x => x.startsWith('riskpool_gamestate_')) ?? null);
+  if (!had) return false;
+  const raw = await page.evaluate(k => localStorage.getItem(k), had);
+  const env = JSON.parse(zlib.inflateRawSync(Buffer.from(raw, 'base64')).toString('utf8'));
+  fn(env.gameState ?? env, env);
+  const out = zlib.deflateRawSync(Buffer.from(JSON.stringify(env), 'utf8'), { level: 6 }).toString('base64');
+  await page.evaluate(([k, v]) => localStorage.setItem(k, v), [had, out]);
+  await page.reload();
+  await page.waitForSelector('text=Lock Program Year', { timeout: 60000 });
+  return true;
+}
+
+/** The Decisions page's Assessment/Dividends slider. */
+const DIV_SLIDER = '[data-testid="dividend-assessment-slider"]';
+
+/**
+ * THE ASSESSMENT/DIVIDENDS SLIDER'S STOPS on the line shown, in dollars,
+ * ascending — walked with the keyboard from Home to End, as a player would.
+ * The slider is left at its last (dividend-side) stop.
+ */
+async function sliderStops(page) {
+  const s = page.locator(DIV_SLIDER).first();
+  await s.focus();
+  await page.keyboard.press('Home');
+  await page.waitForTimeout(120);
+  const seen = [];
+  for (let i = 0; i < 40; i++) {
+    const v = Number(await s.inputValue());
+    if (seen.length && seen[seen.length - 1] === v) break;
+    seen.push(v);
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(80);
+  }
+  return seen;
+}
+
+/** The slider's label above it ("Assessment $1.55M", "Dividend $6.58M", "$0"). */
+async function sliderLabel(page) {
+  return (await page.locator(DIV_SLIDER).first().locator('xpath=preceding-sibling::div[1]/span').last().innerText()).trim();
+}
+
+/** The Decisions page's assessment line on the line shown: its kind ('allowed', 'not-negative', 'final-year') and text, or null. */
+async function assessmentLimitShown(page) {
+  const l = page.locator('[data-testid="assessment-limit"]');
+  if (await l.count() === 0) return null;
+  return { kind: await l.first().getAttribute('data-kind'), text: (await l.first().innerText()).trim() };
+}
+
+module.exports = { BASE, REPO, launchBrowser, requireServer, asPlayer, asAdmin, statementPdfDiffs, lockAndConfirm, lobbyButtonCount, checkLobbyButtons, olderRulesSave, editSave, assessmentLimitShown, DIV_SLIDER, sliderStops, sliderLabel };
