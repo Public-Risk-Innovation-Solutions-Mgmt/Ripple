@@ -50,6 +50,8 @@ export function useRoom(code: string, token: string | undefined, intervalMs = SE
 
   const alive = useRef(true);
   const inFlight = useRef(false);
+  // Set by a TEAM_REMOVED answer; cleared when the token changes.
+  const stopped = useRef(false);
   // The revision of the last room this poller saw. Undefined until the first
   // read, which is why the first read never counts as a change.
   const lastRev = useRef<number | null>(null);
@@ -74,6 +76,7 @@ export function useRoom(code: string, token: string | undefined, intervalMs = SE
       return moved;
     } catch (e) {
       if (!alive.current) return false;
+      if (isSessionError(e) && e.code === 'TEAM_REMOVED') stopped.current = true;
       setError(isSessionError(e) ? e : new SessionError('TRANSPORT_FAILURE', String(e), true));
       return false;
     } finally {
@@ -94,12 +97,17 @@ export function useRoom(code: string, token: string | undefined, intervalMs = SE
     const schedule = scheduleFor(intervalMs);
     const mine = ++generation.current;
     alive.current = true;
+    stopped.current = false;
     delay.current = schedule.minMs;
 
     const tick = async (): Promise<void> => {
       if (!alive.current || mine !== generation.current) return;
       const moved = await read();
       if (!alive.current || mine !== generation.current) return;
+      // ⚠ TERMINAL: the host removed this token's team (removeTeam). Every further
+      // read with it is refused the same way, so none is scheduled; a new token
+      // (the device joining again) starts a new chain through the effect.
+      if (stopped.current) return;
       // A refresh that arrived while this read was in flight still counts as a
       // reset: the caller did something, whatever the read happened to see.
       const changed = moved || resetPending.current;
@@ -110,6 +118,7 @@ export function useRoom(code: string, token: string | undefined, intervalMs = SE
     };
 
     wake.current = () => {
+      if (stopped.current) return;
       resetPending.current = true;
       delay.current = schedule.minMs;
       window.clearTimeout(timer.current);

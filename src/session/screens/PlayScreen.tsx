@@ -259,6 +259,18 @@ export default function PlayScreen({ code, role }: Props) {
   // join or a reclaim on this very device, means another device reclaimed the
   // team out from under it. See Mike's device-switching guide, Step 7.4.
   const [movedAway, setMovedAway] = useState(false);
+  // ⚠ THE HOST REMOVED THIS TEAM (removeTeam) — a player's or a viewer's. Its
+  // credentials are forgotten here and useRoom has stopped polling; the screen
+  // says so until the person chooses to join again, as a new team, with a new token.
+  const [removedTeam, setRemovedTeam] = useState<string | null>(null);
+  useEffect(() => {
+    if (error?.code === 'TEAM_REMOVED' && token) {
+      const held = loadActive(code);
+      setRemovedTeam(held.teamToken === token ? held.teamName ?? null : you?.teamName ?? null);
+      clearActive(code);
+      forgetTeamCredential(code, token);
+    }
+  }, [error, token, code, you]);
   useEffect(() => {
     if (error?.code === 'BAD_TOKEN' && token) {
       clearActive(code);
@@ -473,6 +485,33 @@ export default function PlayScreen({ code, role }: Props) {
       <div className="flex min-h-screen items-center justify-center text-black">
         <Loader2 className="animate-spin" size={18} />
         <span className="ml-2 text-sm">Finding room {code}…</span>
+      </div>
+    );
+  }
+
+  if (removedTeam !== null || (error?.code === 'TEAM_REMOVED' && token)) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-50 to-blue-50/30 p-6">
+        <div data-testid="team-removed" className="w-full max-w-[420px] rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Room {code}</p>
+          <h1 className="mt-2 text-lg font-bold text-slate-900">This team was removed by the host</h1>
+          {removedTeam && (
+            <p className="mt-2 text-sm text-slate-600">
+              {isViewer ? 'You were watching' : 'You were playing as'} {removedTeam}.
+            </p>
+          )}
+          <button
+            type="button"
+            data-testid="removed-rejoin"
+            // ⚠ A NEW TEAM, SO A NEW TOKEN: the tokens this tab minted for its
+            // earlier joins (held so a retry re-presents one) are the removed
+            // team's, and would be answered TEAM_REMOVED again.
+            onClick={() => { setRemovedTeam(null); setToken(undefined); joinTokenRef.current = {}; seededYear.current = null; }}
+            className="mt-5 w-full rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700"
+          >
+            {isViewer ? 'Watch a team in this room' : 'Join as a new team'}
+          </button>
+        </div>
       </div>
     );
   }

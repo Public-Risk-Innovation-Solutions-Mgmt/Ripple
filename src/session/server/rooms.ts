@@ -134,7 +134,7 @@ import type {
   SaveDraftRequest, SaveDraftResponse,
   SetEventHiddenRequest, SetEventHiddenResponse,
   EditGameRequest, EditGameResponse,
-  RenameTeamRequest, RenameTeamResponse, GameEdit,
+  RenameTeamRequest, RenameTeamResponse, RemoveTeamRequest, RemoveTeamResponse, GameEdit,
   SessionTransport,
   SubmitRequest, SubmitResponse,
   TeamYearSummary,
@@ -180,6 +180,16 @@ const MAX_YEAR_COUNT = 998;
 
 /** How many times a mutation re-reads and re-decides after losing a race. */
 const MAX_ATTEMPTS = 5;
+
+/** A token hash of a team the host removed is answered TEAM_REMOVED — see the contract's RemoveTeamRequest. */
+function assertNotRemoved(header: RoomHeader, tokenHash: string): void {
+  if (header.removedTokenHashes?.includes(tokenHash)) {
+    throw new SessionError('TEAM_REMOVED', 'This team was removed by the host.');
+  }
+}
+
+/** A transaction's item limit (DynamoDB TransactWriteItems). */
+const TRANSACT_MAX = 100;
 
 /** reclaimTeam's attempt limiter — keys.ts's attemptSk, a fixed window from
  *  the first failure, not a sliding one. */
@@ -407,12 +417,14 @@ export class DynamoSessionTransport implements SessionTransport {
     if (!isString(token)) throw new SessionError('INVALID_REQUEST', 'token must be a string.');
     const h = hashToken(token);
     if (h === header.hostTokenHash) return { role: 'host', teamId: null };
+    assertNotRemoved(header, h);
     for (const [teamId, entry] of Object.entries(header.roster ?? {})) {
       if (entry.tokenHash === h) return { role: 'player', teamId };
     }
     const watched = viewerTeamId !== undefined ? viewerTeamId : await this.getViewerTeamId(header.code, h);
-    // A VIEW# item whose team is not in the roster cannot happen (teams are
-    // never removed), and is treated as watching nothing, as callerOf does.
+    // A VIEW# item whose team is not in the roster should not exist — removeTeam
+    // deletes its team's VIEW# items with it, and their hashes are answered
+    // TEAM_REMOVED above — and is treated as watching nothing, as callerOf does.
     if (watched) return { role: 'viewer', teamId: header.roster?.[watched] ? watched : null };
     throw new SessionError('BAD_TOKEN', 'That token does not belong to this room.');
   }
@@ -785,6 +797,8 @@ export class DynamoSessionTransport implements SessionTransport {
       let numberRaces = 0;
       for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
         const header = await this.getHeader(code);
+        // A retried or returning join with a removed team's token: removed, not a new team.
+        if (typeof req.token === 'string' && req.token !== '') assertNotRemoved(header, hashToken(req.token));
         const name = rawName !== undefined ? rawName.trim() : undefined;
         if (name !== undefined && name.length === 0) {
           throw new SessionError('INVALID_REQUEST', 'A team needs a name.');
@@ -1351,6 +1365,7 @@ export class DynamoSessionTransport implements SessionTransport {
       for (let attempt = 0; ; attempt++) {
         const header = await this.getHeader(code);
         const h = req.token ? hashToken(req.token) : null;
+        if (h) assertNotRemoved(header, h);
         const found = h ? Object.entries(header.roster ?? {}).find(([, t]) => t.tokenHash === h) : undefined;
         // Host, viewer, anonymous and unknown are all refused alike, as
         // localTransport's `role !== 'player'` refuses them.
@@ -1513,6 +1528,7 @@ export class DynamoSessionTransport implements SessionTransport {
       const y = requireInteger(req.yearNumber, 'yearNumber');
       const header = await this.getHeader(code);
       const h = hashToken(token);
+      assertNotRemoved(header, h);
       const found = Object.entries(header.roster ?? {}).find(([, t]) => t.tokenHash === h);
       if (!found) throw new SessionError('BAD_TOKEN', 'Only a team player may save a draft.');
       const [teamId, team] = found;
@@ -1936,10 +1952,120 @@ export class DynamoSessionTransport implements SessionTransport {
     });
   }
 
+  removeTeam(req: RemoveTeamRequest): Promise<RemoveTeamResponse> {
+    return this.call(async () => {
+      const code = requireString(req.code, 'code');
+      const name = requireString(req.teamName, 'teamName').trim();
+      const number = requireInteger(req.teamNumber, 'teamNumber');
+      const h = hashToken(requireString(req.token, 'token'));
+      const pk = roomPk(code);
+      // ⚠ READ, DECIDE, THEN ONE TRANSACTION CONDITIONED ON THE ROOM'S rev AND ON
+      // currentYear = 1, as renameTeam is on rev. So the removal and the first
+      // advance cannot both land: an advance written first fails this condition
+      // and the re-read refuses (EVENT_IN_PROGRESS); a removal written first makes
+      // the advance's own roster condition fail, and it steps again without the
+      // team (see advance). A post, join or lock under it bumps rev: read again.
+      let lastFailure: SessionError | null = null;
+      for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+        const header = await this.getHeader(code);
+        if (header.hostTokenHash !== h) throw new SessionError('NOT_HOST', 'Only the host may remove a team.');
+        if (!mayCreateTeam(eventStatusOf(header.currentYear, header.yearCount))) {
+          throw new SessionError('EVENT_IN_PROGRESS', 'The game has started; teams can no longer be removed.');
+        }
+        // ⚠ NAME AND NUMBER BOTH: a retry after the name was reused finds no team.
+        const { byTeam } = rosterNumbers(header);
+        const found = Object.entries(header.roster ?? {})
+          .find(([id, t]) => t.name === name && (byTeam.get(id) ?? t.teamNumber) === number);
+        if (!found) throw new SessionError('TEAM_NOT_FOUND', `${name} is not a team in this room.`);
+        const [teamId, team] = found;
+
+        // Everything of the team's in the room's partition: its viewers and
+        // hand-off links (found by teamId), and its decisions, results, draft,
+        // market slices and reclaim counter (by key).
+        const [viewers, handoffs, tokens, results, decisions, market] = await Promise.all([
+          this.queryPrefix(pk, 'VIEW#'), this.queryPrefix(pk, 'HANDOFF#'), this.queryPrefix(pk, 'TOKEN#'),
+          this.queryPrefix(pk, RESULT_PREFIX), this.queryPrefix(pk, decisionPrefix(teamId)),
+          this.queryPrefix(pk, marketTeamPrefix(teamId)),
+        ]);
+        const own = (items: YearItem[]) => items.filter(i => i.teamId === teamId);
+        const viewerHashes = own(viewers).map(i => i.sk.slice('VIEW#'.length));
+        const all: Array<{ pk: string; sk: string }> = [
+          { pk, sk: tokenSk(team.tokenHash) },
+          { pk, sk: nameSk(team.name) },
+          ...(team.displayName !== undefined && team.displayName !== team.name ? [{ pk, sk: nameSk(team.displayName) }] : []),
+          ...(team.pin ? [{ pk: pinPk(team.pin), sk: PIN_SK }] : []),
+          { pk, sk: attemptSk(teamId) },
+          { pk, sk: draftSk(teamId, header.currentYear) },
+          ...[...own(viewers), ...own(handoffs), ...own(tokens), ...own(results), ...decisions, ...market].map(i => ({ pk, sk: i.sk })),
+        ];
+        // One operation per item in a transaction: the current TOKEN# is also in `tokens`.
+        const keys = all.filter((k, i) => all.findIndex(o => o.pk === k.pk && o.sk === k.sk) === i);
+
+        // THE OPENING SHARES, without the team: year 0's set is never replaced by a
+        // smaller one when posts arrive, so the removal rewrites it itself.
+        let shares: { set: Record<string, unknown> | null } | null = null;
+        if (header.marketSharesByYear?.['0']) {
+          const byId = new Map<string, Record<string, TeamYearSummary>>();
+          for (const item of results) {
+            if (item.teamId === teamId) continue;
+            const held = byId.get(item.teamId) ?? {};
+            held[String(item.year)] = JSON.parse(item.body) as TeamYearSummary;
+            byId.set(item.teamId, held);
+          }
+          const set = roomSharesFor(0, orderedRoster(header).filter(([id, e]) => id !== teamId && e.joined).map(([id, e]) => ({
+            name: e.name, lockedYear: false, results: byId.get(id) ?? {},
+          })), header.lines ?? LINE_ORDER);
+          shares = { set: set ? set.byTeam as Record<string, unknown> : null };
+        }
+
+        const edit: GameEdit = {
+          at: Date.now(), by: 'Host', yearNumber: Math.min(header.currentYear, header.yearCount),
+          kind: 'team-removed', teamNumber: byTeam.get(teamId) ?? team.teamNumber ?? 0, fromName: teamDisplayName(team),
+        };
+        const sets = [
+          'removedTokenHashes = list_append(if_not_exists(removedTokenHashes, :empty), :gone)',
+          'editHistory = :hist', 'updatedAt = :now',
+          ...(shares?.set ? ['marketSharesByYear.#zero = :shares'] : []),
+        ];
+        const removes = ['roster.#tid', ...(shares && !shares.set ? ['marketSharesByYear.#zero'] : [])];
+        const header0: TransactItem = { Update: {
+          TableName: this.db.table,
+          Key: { pk, sk: ROOM_HEADER_SK },
+          UpdateExpression: `SET ${sets.join(', ')} REMOVE ${removes.join(', ')} ADD rev :one`,
+          ConditionExpression: 'attribute_exists(sk) AND hostTokenHash = :h AND rev = :rev AND currentYear = :first'
+            + ' AND attribute_exists(roster.#tid)',
+          ExpressionAttributeNames: { '#tid': teamId, ...(shares ? { '#zero': '0' } : {}) },
+          ExpressionAttributeValues: {
+            ':empty': [], ':gone': [team.tokenHash, ...viewerHashes],
+            ':hist': [...(header.editHistory ?? []), edit],
+            ':now': Date.now(), ':one': 1, ':h': h, ':rev': header.rev, ':first': 1,
+            ...(shares?.set ? { ':shares': shares.set } : {}),
+          },
+        } };
+        // ⚠ ONE TRANSACTION HOLDS THE HEADER AND UP TO 99 DELETES. A team with more
+        // viewers than that has the rest deleted straight after: by then the header
+        // already answers their hashes TEAM_REMOVED, so nothing left behind can act.
+        const now = keys.slice(0, TRANSACT_MAX - 1);
+        const later = keys.slice(TRANSACT_MAX - 1);
+        const tx = await this.transact([header0, ...now.map(Key => ({ Delete: { TableName: this.db.table, Key } }))]);
+        if (!tx.ok) {
+          lastFailure = new SessionError('TRANSPORT_FAILURE', 'The room changed while the team was being removed.', true);
+          continue;
+        }
+        for (const Key of later) await this.db.doc.send(new DeleteCommand({ TableName: this.db.table, Key }));
+        const fresh = await this.getHeader(code);
+        await this.writeLobbyRow(fresh);
+        const view = await this.viewFor(fresh, 'host', null);
+        return { room: view.room, edit };
+      }
+      throw lastFailure ?? new SessionError('TRANSPORT_FAILURE', 'The room kept changing under this removal.', true);
+    });
+  }
+
   advance(req: AdvanceRequest): Promise<AdvanceResponse> {
     return this.call(async () => {
       const code = requireString(req.code, 'code');
-      const header = await this.getHeader(code);
+      let header = await this.getHeader(code);
       if (!Number.isInteger(req.expectedYear)) {
         throw new SessionError('INVALID_REQUEST', 'advance needs the year the caller expects the room to be on.');
       }
@@ -1955,14 +2081,25 @@ export class DynamoSessionTransport implements SessionTransport {
       // it): (1) real locking — a team unlocked for the year and never re-locked
       // plays its previous locked decisions, so its unlocked set is deleted; (2)
       // market competition — the year's market step, stored once.
-      const extra = header.currentYear === e && e <= header.yearCount ? await this.advanceExtras(header, e) : [];
-      if (extra.length > 0) {
+      for (let attempt = 0; ; attempt++) {
+        const extra = header.currentYear === e && e <= header.yearCount ? await this.advanceExtras(header, e) : [];
+        if (extra.length === 0) break;
         const pk = roomPk(code);
+        // ⚠ THE FIRST ADVANCE WRITES ONLY IF EVERY TEAM IT COUNTED IS STILL IN THE
+        // ROOM (pr/remove-team). The host may remove a team until this advance
+        // lands; a removal committed between this read and this write would
+        // otherwise leave the removed team in the year's market step, with an
+        // orphan MKT# slice. On that failure the room is still on year 1: read
+        // again and step without the team. A removal arriving AFTER this write
+        // meets currentYear = 2 and is refused (EVENT_IN_PROGRESS).
+        const counted = e === 1 ? Object.keys(header.roster ?? {}) : [];
         const tx = await this.transact([{ Update: {
           TableName: this.db.table,
           Key: { pk, sk: ROOM_HEADER_SK },
           UpdateExpression: 'SET currentYear = :next, updatedAt = :now ADD rev :one',
-          ConditionExpression: 'currentYear = :e AND currentYear <= yearCount AND hostTokenHash = :h',
+          ConditionExpression: 'currentYear = :e AND currentYear <= yearCount AND hostTokenHash = :h'
+            + counted.map((_, i) => ` AND attribute_exists(roster.#r${i})`).join(''),
+          ...(counted.length > 0 ? { ExpressionAttributeNames: Object.fromEntries(counted.map((id, i) => [`#r${i}`, id])) } : {}),
           ExpressionAttributeValues: { ':e': e, ':next': e + 1, ':now': Date.now(), ':one': 1, ':h': h },
         } }, ...extra]);
         if (!tx.ok) {
@@ -1973,6 +2110,11 @@ export class DynamoSessionTransport implements SessionTransport {
             return { room: view.room, currentYear: old.currentYear, advanced: false };
           }
           if (old.currentYear > old.yearCount) throw new SessionError('GAME_COMPLETE', 'The game is already complete.');
+          // A team removed under this advance (above): step again without it.
+          if (old.currentYear === e && counted.some(id => !old.roster?.[id]) && attempt < MAX_ATTEMPTS) {
+            header = old;
+            continue;
+          }
           throw new SessionError('WRONG_YEAR', `The room is on year ${old.currentYear}; that request expected year ${e}.`);
         }
         await this.writeLobbyRow(await this.getHeader(code));

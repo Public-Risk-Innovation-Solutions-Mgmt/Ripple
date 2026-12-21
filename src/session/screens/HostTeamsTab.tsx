@@ -44,9 +44,12 @@
 
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { Smartphone, Loader2, Copy, Pencil } from 'lucide-react';
+import { Smartphone, Loader2, Copy, Pencil, Trash2 } from 'lucide-react';
 import StandingsTable from './StandingsTable';
-import { sessionTransport, isSessionError, teamDisplayName, teamNameProblem, teamNameTaken, TEAM_NAME_MAX, type RoomView } from '../index';
+import {
+  sessionTransport, isSessionError, teamDisplayName, teamNameProblem, teamNameTaken, TEAM_NAME_MAX,
+  eventStatusOf, mayCreateTeam, type RoomView,
+} from '../index';
 
 /**
  * ⚠ ONE-TIME, LIKE THE RECOVERY CODE IT MAY REISSUE. Opened from a row's
@@ -230,6 +233,76 @@ function RenameModal({ room, code, hostToken, teamName, onClose }: {
   );
 }
 
+/**
+ * THE HOST REMOVES A TEAM (pr/remove-team) — only before the first advance; the
+ * row's Remove icon is not drawn after it, and the transport refuses then too
+ * (EVENT_IN_PROGRESS), whose answer is shown here if it lands first. The team
+ * goes entirely, its year-1 lock with it; its players and viewers are told on
+ * their next poll ("This team was removed by the host").
+ */
+function RemoveModal({ room, code, hostToken, teamName, onClose }: {
+  room: RoomView;
+  code: string;
+  hostToken: string;
+  teamName: string;
+  onClose: () => void;
+}) {
+  const team = room.teams.find(t => t.name === teamName);
+  // Held from the moment the dialog opened: the team's number is what the
+  // removal names, so a team joining under a freed name later is never the one removed.
+  const [target] = useState(() => (team ? { shown: teamDisplayName(team), number: team.teamNumber, locked: team.locked } : null));
+  const [removing, setRemoving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function remove() {
+    if (!target) return;
+    setRemoving(true);
+    setError(null);
+    try {
+      await sessionTransport().removeTeam({ code, token: hostToken, teamName, teamNumber: target.number });
+      onClose();
+    } catch (e) {
+      // Already gone (a second click, or a retry that landed): nothing left to do.
+      if (isSessionError(e) && e.code === 'TEAM_NOT_FOUND') { onClose(); return; }
+      setError(isSessionError(e) ? e.message : 'Could not remove the team.');
+      setRemoving(false);
+    }
+  }
+  if (!target) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+      <div data-testid="remove-modal" role="alertdialog" aria-labelledby="remove-title" className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+        <div className="flex items-center gap-2">
+          <span className="text-red-600"><Trash2 size={18} /></span>
+          <h2 id="remove-title" className="text-lg font-bold text-slate-900">Remove team</h2>
+        </div>
+        <p data-testid="remove-question" className="mt-3 text-sm text-slate-800">
+          Remove {target.shown}? Its players will be signed out.
+        </p>
+        {target.locked && (
+          <p data-testid="remove-locked" className="mt-2 text-sm text-slate-600">
+            It has locked its decisions for the first year; the lock goes with it.
+          </p>
+        )}
+        {error && <p data-testid="remove-error" className="mt-2 text-sm text-red-600">{error}</p>}
+        <div className="mt-5 flex gap-2">
+          <button type="button" onClick={onClose} className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+            Cancel
+          </button>
+          <button
+            type="button"
+            data-testid="remove-confirm"
+            onClick={() => { void remove(); }}
+            disabled={removing}
+            className="flex-1 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:bg-slate-300"
+          >
+            {removing ? 'Removing…' : 'Remove'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface Props {
   room: RoomView;
   code: string;
@@ -241,6 +314,9 @@ interface Props {
 export default function HostTeamsTab({ room, code, hostToken }: Props) {
   const [handoffTeam, setHandoffTeam] = useState<string | null>(null);
   const [renameTeam, setRenameTeam] = useState<string | null>(null);
+  const [removeTeam, setRemoveTeam] = useState<string | null>(null);
+  // Before the first advance only — the same boundary as a new team's join.
+  const mayRemove = mayCreateTeam(eventStatusOf(room.currentYear, room.yearCount));
   return (
     <>
       {/* THE ROOM'S MARKET MODEL (pr/residual-market), said above the table in a Residual market room. The residual
@@ -289,6 +365,19 @@ export default function HostTeamsTab({ room, code, hostToken }: Props) {
           >
             <Smartphone size={14} />
           </button>
+          {mayRemove && (
+            <button
+              type="button"
+              data-testid={`remove-${name}`}
+              onClick={() => setRemoveTeam(name)}
+              disabled={!hostToken}
+              title="Remove this team"
+              aria-label={`Remove ${name}`}
+              className="rounded-lg p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Trash2 size={14} />
+            </button>
+          )}
           </span>
         )}
       />
@@ -300,6 +389,16 @@ export default function HostTeamsTab({ room, code, hostToken }: Props) {
           hostToken={hostToken}
           teamName={renameTeam}
           onClose={() => setRenameTeam(null)}
+        />
+      )}
+
+      {removeTeam && hostToken && (
+        <RemoveModal
+          room={room}
+          code={code}
+          hostToken={hostToken}
+          teamName={removeTeam}
+          onClose={() => setRemoveTeam(null)}
         />
       )}
 

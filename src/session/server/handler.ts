@@ -79,6 +79,9 @@ const STATUS: Record<SessionErrorCode, number> = {
   // SessionError) wins once the code is in its ERROR_CODES allow-list — see
   // that file.
   TOO_MANY_ATTEMPTS: 429,
+  // ⚠ 410 GONE: the host removed this team (removeTeam). Not 403 — the token was
+  // good and is now retired for good; no retry and no other credential brings it back.
+  TEAM_REMOVED: 410,
 };
 
 // ⚠ THREE NEW ROUTES AND THE DISPATCH BELOW NEEDED NOTHING ELSE. It calls
@@ -88,10 +91,10 @@ const STATUS: Record<SessionErrorCode, number> = {
 // docs/AWS_HANDOFF.md.
 type Endpoint =
   | 'createRoom' | 'join' | 'reclaimTeam' | 'createHandoff' | 'undoLock' | 'submit' | 'saveDraft' | 'advance' | 'read'
-  | 'listEvents' | 'setEventHidden' | 'editGame' | 'renameTeam';
+  | 'listEvents' | 'setEventHidden' | 'editGame' | 'renameTeam' | 'removeTeam';
 const ENDPOINTS: readonly Endpoint[] = [
   'createRoom', 'join', 'reclaimTeam', 'createHandoff', 'undoLock', 'submit', 'saveDraft', 'advance', 'read',
-  'listEvents', 'setEventHidden', 'editGame', 'renameTeam',
+  'listEvents', 'setEventHidden', 'editGame', 'renameTeam', 'removeTeam',
 ];
 
 function json(status: number, body: unknown): APIGatewayProxyStructuredResultV2 {

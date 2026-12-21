@@ -50,15 +50,16 @@ export interface GameEdit {
   by: string;
   yearNumber: number;
   /** 'start': the levels an ADVANCED setup chose for the year, written once at creation.
-   *  'team-renamed': the host renamed a team (renameTeam) — teamNumber, fromName, toName. */
-  kind: 'shock-added' | 'shock-removed' | 'development' | 'start' | 'team-renamed';
+   *  'team-renamed': the host renamed a team (renameTeam) — teamNumber, fromName, toName.
+   *  'team-removed': the host removed a team before the first advance (removeTeam) — teamNumber, fromName. */
+  kind: 'shock-added' | 'shock-removed' | 'development' | 'start' | 'team-renamed' | 'team-removed';
   shockId?: string;
   line?: CoverageLine;
   from?: DevelopmentSetting;
   to?: DevelopmentSetting;
   /** kind 'start' only: each played line's level that year. */
   levels?: LevelsByLine;
-  /** kind 'team-renamed' only: the team's number, the name it showed, and the new one. */
+  /** kind 'team-renamed': the team's number, the name it showed, and the new one. kind 'team-removed': the number and the name it showed. */
   teamNumber?: number;
   fromName?: string;
   toName?: string;
@@ -208,6 +209,7 @@ export function describeEdit(e: GameEdit, calendarYearOf: (y: number) => number,
     const parts = LINE_ORDER.filter(l => e.levels?.[l] !== undefined).map(l => `${l} ${name(e.levels?.[l])}`);
     return `Starting settings for ${year}: adverse development ${parts.join(' · ')}`;
   }
+  if (e.kind === 'team-removed') return `Removed Team ${e.teamNumber ?? '?'} | ${e.fromName ?? '?'}`;
   if (e.kind === 'team-renamed') return `Renamed Team ${e.teamNumber ?? '?'}: ${e.fromName ?? '?'} → ${e.toName ?? '?'}`;
   if (e.kind === 'development') return `${e.line} adverse development in ${year}: ${name(e.from)} → ${name(e.to)}`;
   return `${e.kind === 'shock-added' ? 'Added' : 'Removed'} ${shockName(e.shockId ?? '')} in ${year}`;

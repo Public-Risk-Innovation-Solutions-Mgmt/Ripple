@@ -128,6 +128,11 @@ export interface RoomHeader {
   currentYear: number;
   shocks: ScheduledShockSpec[];
   roster: Record<string, RosterEntry>;
+  /**
+   * The token hashes — player and viewers — of every team the host removed
+   * (removeTeam), answered TEAM_REMOVED. ⚠ Absent on a room no team was removed from.
+   */
+  removedTokenHashes?: string[];
   /** The number the room gives its next team. ⚠ Absent on a room written before numbers existed. */
   nextTeamNumber?: number;
   /** Every year's room market shares, as each year completed — see RoomMarketShares. */

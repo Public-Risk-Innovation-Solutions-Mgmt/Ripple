@@ -170,7 +170,7 @@ import type {
   SaveDraftRequest, SaveDraftResponse,
   SetEventHiddenRequest, SetEventHiddenResponse,
   EditGameRequest, EditGameResponse,
-  RenameTeamRequest, RenameTeamResponse,
+  RenameTeamRequest, RenameTeamResponse, RemoveTeamRequest, RemoveTeamResponse,
   SessionErrorCode,
   SessionTransport,
   SubmitRequest, SubmitResponse,
@@ -230,6 +230,7 @@ const ERROR_CODES: readonly string[] = [
   'ROOM_NOT_FOUND', 'TEAM_NOT_FOUND', 'TEAM_TAKEN', 'BAD_TOKEN', 'NOT_HOST',
   'WRONG_YEAR', 'GAME_COMPLETE', 'INVALID_REQUEST', 'EVENT_IN_PROGRESS',
   'LINES_LOCKED', 'TRANSPORT_FAILURE', 'BAD_RECOVERY_CODE', 'TOO_MANY_ATTEMPTS', 'ALREADY_LOCKED',
+  'TEAM_REMOVED',
 ];
 
 export class HttpSessionTransport implements SessionTransport {
@@ -298,6 +299,10 @@ export class HttpSessionTransport implements SessionTransport {
 
   renameTeam(req: RenameTeamRequest): Promise<RenameTeamResponse> {
     return this.call('renameTeam', req);
+  }
+
+  removeTeam(req: RemoveTeamRequest): Promise<RemoveTeamResponse> {
+    return this.call('removeTeam', req);
   }
 
   // ---- the one place a request becomes a request ------------------------

@@ -108,16 +108,17 @@ const STATUS: Record<SessionErrorCode, number> = {
   // Same two codes, same mapping, as handler.ts's own STATUS table.
   BAD_RECOVERY_CODE: 403,
   TOO_MANY_ATTEMPTS: 429,
+  TEAM_REMOVED: 410,
 };
 
 // ---------------------------------------------------------------- routing
 
 type Endpoint =
   | 'createRoom' | 'join' | 'reclaimTeam' | 'createHandoff' | 'undoLock' | 'submit' | 'saveDraft' | 'advance' | 'read'
-  | 'listEvents' | 'setEventHidden' | 'editGame' | 'renameTeam';
+  | 'listEvents' | 'setEventHidden' | 'editGame' | 'renameTeam' | 'removeTeam';
 const ENDPOINTS: Endpoint[] = [
   'createRoom', 'join', 'reclaimTeam', 'createHandoff', 'undoLock', 'submit', 'saveDraft', 'advance', 'read',
-  'listEvents', 'setEventHidden', 'editGame', 'renameTeam',
+  'listEvents', 'setEventHidden', 'editGame', 'renameTeam', 'removeTeam',
 ];
 
 function send(res: ServerResponse, status: number, body: unknown): void {
