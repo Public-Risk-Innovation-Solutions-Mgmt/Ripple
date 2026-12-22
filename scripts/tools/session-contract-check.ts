@@ -192,6 +192,24 @@ function ok(cond: boolean, what: string): void {
   if (!cond) failures.push(what);
 }
 
+// ⚠ A LEAK SEARCH MATCHES THE SECRET AS A WHOLE VALUE, NEVER AS BARE DIGITS.
+// A view carries 13-digit times (createdAt, updatedAt), so a plain substring
+// search for a 4-digit recovery code or a 6-digit PIN failed by chance whenever
+// the code happened to sit inside a timestamp ("7893" in 1797893258493) — about
+// 1 in 750 each time the recovery-code assertion ran. A string secret is
+// searched as its JSON string, quoted, and as that string escaped one level (a
+// payload stored as a JSON string). A number secret is searched as a whole JSON
+// number, so 0.37 is not found in 0.3712 or 10.37.
+function carries(view: unknown, secret: string | number): boolean {
+  const json = JSON.stringify(view);
+  if (typeof secret === 'number') {
+    const n = JSON.stringify(secret).replace(/[.+]/g, '\\$&');
+    return new RegExp(`(?<![\\d.])${n}(?![\\d.eE])`).test(json);
+  }
+  const quoted = JSON.stringify(secret);
+  return json.includes(quoted) || json.includes(JSON.stringify(quoted).slice(1, -1));
+}
+
 function eq<T>(actual: T, expected: T, what: string): void {
   checks++;
   if (actual !== expected) failures.push(`${what}: expected ${String(expected)}, got ${String(actual)}`);
@@ -843,7 +861,7 @@ async function main(): Promise<void> {
     await t.submit({ code, token: p0.teamToken, yearNumber: 0, result: summaryFor(0, 500, ['WC'], 1, true) });
 
     const before = await t.read({ code, token: hostToken });
-    ok(!JSON.stringify(before).includes(String(DECISION_MARKER)),
+    ok(!carries(before, DECISION_MARKER),
        'the host cannot see a year\'s decisions before it is advanced — there is no posted row to read');
     eq(before.room.teams[0].resultsByYear?.['0']?.decisions, undefined,
        'year 0 carries no decisions: the opening position precedes every choice');
@@ -879,16 +897,16 @@ async function main(): Promise<void> {
     // sends to every caller, so without an explicit strip a player would get
     // every other team's choices. Each of these fails without it.
     const asP0 = await t.read({ code, token: p0.teamToken });
-    ok(!JSON.stringify(asP0).includes(String(DECISION_MARKER)),
+    ok(!carries(asP0, DECISION_MARKER),
        'a player receives no decisions block, not even its own, through the results channel');
     const asP1 = await t.read({ code, token: p1.teamToken });
-    ok(!JSON.stringify(asP1).includes(String(DECISION_MARKER)),
+    ok(!carries(asP1, DECISION_MARKER),
        "a player cannot see another team's decisions for a completed year");
     const asViewer = await t.read({ code, token: viewer.teamToken });
-    ok(!JSON.stringify(asViewer).includes(String(DECISION_MARKER)),
+    ok(!carries(asViewer, DECISION_MARKER),
        'a viewer sees no decisions for a completed year');
     const anon = await t.read({ code });
-    ok(!JSON.stringify(anon).includes(String(DECISION_MARKER)),
+    ok(!carries(anon, DECISION_MARKER),
        'an anonymous caller sees no decisions for a completed year');
 
     // The figures themselves are untouched for those callers — the strip takes
@@ -1279,7 +1297,7 @@ async function main(): Promise<void> {
         ok(team.resultsByYear!['0'].pool.endingSurplus !== team.resultsByYear!['1'].pool.endingSurplus || team.resultsByYear!['0'].calendarYear !== team.resultsByYear!['1'].calendarYear,
           `standings (${who}): ${team.name}'s opening and year 1 are each their own year`);
       }
-      ok(!JSON.stringify(st).includes(String(DECISION_MARKER)) && !JSON.stringify(st).includes('"decisions"'), `standings (${who}): no decision anywhere in them`);
+      ok(!carries(st, DECISION_MARKER) && !JSON.stringify(st).includes('"decisions"'), `standings (${who}): no decision anywhere in them`);
       same(st.marketShares, host.room.marketShares, `standings (${who}): the room's shares are the host's`);
       same(st.marketSharesByYear, host.room.marketSharesByYear, `standings (${who}): every year's shares are the host's`);
       same(Object.keys(st.marketSharesByYear ?? {}).sort(), ['0', '1'], `standings (${who}): shares for the opening and year 1, each complete year's`);
@@ -1534,7 +1552,7 @@ async function main(): Promise<void> {
 
     ok(typeof driver.pin === 'string' && driver.pin.length > 0,
       'a player creating a team gets back a PIN for it');
-    ok(!JSON.stringify(await t.read({ code })).includes(driver.pin as string),
+    ok(!carries(await t.read({ code }), driver.pin as string),
       'the PIN is never carried on a room view, for anyone');
 
     const watcher = await t.join({ pin: driver.pin, role: 'viewer' } as never);
@@ -1578,7 +1596,7 @@ async function main(): Promise<void> {
     const rejoin = await t.join({ code, teamName: TEAMS[0], role: 'player', token: created.teamToken });
     ok(rejoin.recoveryCode === undefined, 'a rejoin never carries a recovery code');
 
-    ok(!JSON.stringify(await t.read({ code })).includes(created.recoveryCode as string),
+    ok(!carries(await t.read({ code }), created.recoveryCode as string),
       'the recovery code is never carried on a room view, for anyone');
 
     await rejects(
