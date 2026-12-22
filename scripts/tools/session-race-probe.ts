@@ -25,6 +25,8 @@
 //   J      readback re-reads, not ALL_OLD      a genuine retry answered WRONG_YEAR
 //   G      expiry stamp not checked            an expired room still answers
 //   H      tokens written unhashed             raw bearer tokens in the table
+//   X1     first advance not conditioned on    the removed team in the year's
+//          the roster (pr/remove-team)         market step, and its MKT# slice
 //
 // ⚠ HOW THEY GET THEIR CONCURRENCY. Most are SEQUENTIAL, arranged so they
 // reproduce a race's exact interleaving. The request under test is held between
@@ -46,7 +48,7 @@ import { CreateTableCommand, DynamoDBClient, ListTablesCommand } from '@aws-sdk/
 import { DynamoSessionTransport } from '../../src/session/server/rooms';
 import { dynamoFromEnv } from '../../src/session/server/dynamo';
 import { LocalSessionTransport } from '../../src/session/localTransport';
-import { ScanCommand } from '@aws-sdk/lib-dynamodb';
+import { QueryCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
 import { isSessionError, newSessionToken, SESSION_TOKEN_PATTERN, type JoinResponse, type SessionTransport } from '../../src/session/contract';
 
 // The reference implementation runs behind the same memory shim the harness uses.
@@ -287,6 +289,95 @@ try {
       if ((ren.ok && join.ok) || shownAs > 1) both++;
     }
     check(both === 0, `R∥: 20 rooms, a rename and a join for one name at once — rooms where two teams show it: ${both}`);
+  }
+
+  // X. THE HOST REMOVES A TEAM AT THE MOMENT IT ADVANCES (pr/remove-team). A
+  // removal is allowed only before the first advance, and the first advance with
+  // the market on writes every team's MKT# slice in its own transaction. Whichever
+  // lands first wins and the other must see it: a removal under a pending advance
+  // makes the advance step again without the team; an advance under a pending
+  // removal makes the removal EVENT_IN_PROGRESS. Never the removed team in the
+  // step, never an item left for it.
+  {
+    const mkMarketRoom = async () => {
+      const hostToken = newSessionToken();
+      const { code } = await fresh().createRoom({
+        hostToken, seed: '1', yearCount: 3, startingYear: 2026, eventName: 'x', expectedTeams: 3, shocks: [], lines: ['WC'], market: 'high',
+      });
+      const teams = [];
+      for (const n of ['Team Hotel', 'Team India', 'Team Juliet']) teams.push(await fresh().join({ code, teamName: n, role: 'player' }));
+      // Each team locks year 1 with its market input, so the step writes each its own MKT# slice.
+      for (const [i, p] of teams.entries()) {
+        await fresh().submit({ code, token: p.teamToken, yearNumber: 1, decisions: { yearNumber: 1, marker: `x${i}` },
+          market: { byLine: { WC: { rate: 4 + i * 0.2, book: 100, newMembers: 0.05, nonRenewal: 0.02 } } } });
+      }
+      const india = (await fresh().read({ code, token: hostToken })).room.teams.find(x => x.name === 'Team India')!;
+      return { code, hostToken, teams, india };
+    };
+    // Every item in the room's partition that names a team id no longer in its roster.
+    const orphans = async (code: string) => {
+      const items: Array<Record<string, unknown>> = [];
+      let start: Record<string, unknown> | undefined;
+      do {
+        const res = await dynamo.doc.send(new QueryCommand({ TableName: 'probe-table', KeyConditionExpression: 'pk = :pk', ExpressionAttributeValues: { ':pk': `ROOM#${code}` }, ExclusiveStartKey: start }));
+        items.push(...(res.Items ?? []));
+        start = res.LastEvaluatedKey;
+      } while (start);
+      const roster = (items.find(i => i.sk === 'ROOM') as { roster: Record<string, unknown> }).roster;
+      // By the item's teamId, or by the id in its sort key (MKT#<id>#…, D#, R#, DRAFT#, ATTEMPT#).
+      const idOf = (i: Record<string, unknown>) => (typeof i.teamId === 'string' ? i.teamId
+        : /^(MKT|D|R|DRAFT|ATTEMPT)#/.test(String(i.sk)) ? String(i.sk).split('#')[1] : null);
+      return items.filter(i => { const id = idOf(i); return id !== null && !roster[id]; }).map(i => String(i.sk));
+    };
+    const stepNames = async (code: string, hostToken: string) =>
+      JSON.stringify((await fresh().read({ code, token: hostToken })).room.marketByYear?.['1'] ?? null);
+
+    // X1. The advance holds its roster read while the removal lands.
+    {
+      const r = await mkMarketRoom();
+      const t = fresh();
+      let rem = { ok: false, code: 'not run' } as Settled<unknown>;
+      stallNextRead(t, async () => {
+        rem = await settle(fresh().removeTeam({ code: r.code, token: r.hostToken, teamName: 'Team India', teamNumber: r.india.teamNumber }));
+      });
+      const adv = await settle(t.advance({ code: r.code, token: r.hostToken, expectedYear: 1 }));
+      const step = await stepNames(r.code, r.hostToken);
+      const left = await orphans(r.code);
+      check(rem.ok && adv.ok && step.includes('Team Hotel') && !step.includes('Team India') && left.length === 0,
+        `X1: removal lands inside the first advance — removal ${rem.ok ? 'ok' : rem.code}, advance ${adv.ok ? 'ok' : adv.code}, `
+        + `step names the removed team: ${step.includes('Team India')}, items left for it: ${left.join(' ') || 'none'}`);
+    }
+    // X2. The removal holds its read while the first advance lands.
+    {
+      const r = await mkMarketRoom();
+      const t = fresh();
+      let adv = { ok: false, code: 'not run' } as Settled<unknown>;
+      stallNextRead(t, async () => { adv = await settle(fresh().advance({ code: r.code, token: r.hostToken, expectedYear: 1 })); });
+      const rem = await settle(t.removeTeam({ code: r.code, token: r.hostToken, teamName: 'Team India', teamNumber: r.india.teamNumber }));
+      const room = (await fresh().read({ code: r.code, token: r.hostToken })).room;
+      check(adv.ok && !rem.ok && rem.code === 'EVENT_IN_PROGRESS' && room.teams.length === 3 && (await stepNames(r.code, r.hostToken)).includes('Team India'),
+        `X2: the first advance lands inside a removal — advance ${adv.ok ? 'ok' : adv.code}, removal ${rem.ok ? 'ok' : rem.code}, teams ${room.teams.length}`);
+    }
+    // X∥. Both at once, twenty rooms.
+    {
+      let wrong = 0, removedFirst = 0;
+      for (let i = 0; i < 20; i++) {
+        const r = await mkMarketRoom();
+        const [rem, adv] = await Promise.all([
+          settle(fresh().removeTeam({ code: r.code, token: r.hostToken, teamName: 'Team India', teamNumber: r.india.teamNumber })),
+          settle(fresh().advance({ code: r.code, token: r.hostToken, expectedYear: 1 })),
+        ]);
+        const room = (await fresh().read({ code: r.code, token: r.hostToken })).room;
+        const step = await stepNames(r.code, r.hostToken);
+        const left = await orphans(r.code);
+        const asRemoved = rem.ok && adv.ok && room.teams.length === 2 && !step.includes('Team India');
+        const asStarted = !rem.ok && rem.code === 'EVENT_IN_PROGRESS' && adv.ok && room.teams.length === 3 && step.includes('Team India');
+        if (asRemoved) removedFirst++;
+        if (!(asRemoved || asStarted) || left.length > 0 || room.currentYear !== 2) wrong++;
+      }
+      check(wrong === 0, `X∥: 20 rooms, a removal and the first advance at once — rooms not ending one of the two clean ways: ${wrong}`);
+      results.push(`info X∥: the removal landed first in ${removedFirst} of 20 rooms`);
+    }
   }
 
   // F. THE BURST keys.ts HARD 1 is about: twenty teams post at once, every

@@ -1,5 +1,25 @@
 # AWS session handler — handoff
 
+## ⚠ ONE MORE ROUTE: POST /removeTeam (the host removes a team before the start)
+
+The host can remove a team from the Teams tab before the first advance, with a
+new endpoint, `POST /removeTeam`, host token in the body like `renameTeam`. Add
+it on **review and prod**, attached to the existing ripple-session integration,
+auth NONE, same as the other routes. It is in `infra/ripple-backend.yaml`
+(`RemoveTeamRoute`); a gateway without it 404s and the Teams tab reports that
+the removal failed. **Add the route and deploy the handler before the website.**
+
+- The handler answers a removed team's player and viewer tokens with a new
+  error code, `TEAM_REMOVED`, HTTP **410**.
+- The room header gains one optional attribute, `removedTokenHashes` (the
+  removed teams' token hashes, never the tokens). A room no team was removed
+  from carries none and reads exactly as before.
+- A removal deletes the team's items in one transaction with the header:
+  `TOKEN#`, `NAME#`, `VIEW#`, `HANDOFF#`, `ATTEMPT#`, `D#`, `R#`, `DRAFT#`, and
+  its `PIN#` index item. No new item kinds and no table change.
+- The first advance now also requires every team it counted to still be in the
+  roster, so a removal and an advance at the same moment cannot both land.
+
 ## ⚠ ONE MORE ROUTE: POST /renameTeam (teams name their own pools)
 
 Each team now names its own pool at join (wip/team-chosen-names), and the host

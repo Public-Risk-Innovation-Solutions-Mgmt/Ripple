@@ -161,6 +161,13 @@ export type SessionErrorCode =
   // client that lost the first response can resend safely. 409, like
   // WRONG_YEAR: the request is well formed but the room's state refuses it.
   | 'ALREADY_LOCKED'
+  // ⚠ THE HOST REMOVED THIS TEAM (removeTeam), before the first advance. Every
+  // call presenting the removed team's player token, or one of its viewers'
+  // tokens, gets this rather than BAD_TOKEN, so the screen can say what
+  // happened ("This team was removed by the host") instead of a generic error,
+  // and stop polling. The room keeps only the tokens' HASHES to recognise them.
+  // Terminal for that token: the device joins again as a new team, with a new one.
+  | 'TEAM_REMOVED'
   | 'TRANSPORT_FAILURE';
 
 // ⚠ ONE ERROR TYPE FOR EVERY IMPLEMENTATION, and `code` is what callers branch
@@ -720,7 +727,7 @@ export function eventStatusOf(currentYear: number, yearCount: number): EventStat
  *
  * ⚠ `next` IS NEVER BELOW ONE PAST THE HIGHEST NUMBER GIVEN, and it is the room's
  * own counter rather than the team count — so no number is ever given twice,
- * even if a team were ever taken out of the room.
+ * even after the host removes a team (removeTeam): the gap stays.
  */
 export function teamNumbers(inJoinOrder: Array<{ teamNumber?: number }>, next?: number): { numbers: number[]; next: number } {
   let n = Math.max(1, next ?? 1, ...inJoinOrder.map(t => (t.teamNumber ?? 0) + 1));
@@ -870,6 +877,41 @@ export interface RenameTeamResponse {
   room: RoomView;
   /** What the history recorded — absent when nothing changed. */
   edit?: GameEdit;
+}
+
+/**
+ * THE HOST REMOVES A TEAM FROM THE ROOM (pr/remove-team) — only while the event
+ * is OPEN (eventStatusOf: nothing advanced yet; EVENT_IN_PROGRESS after), host
+ * token only (NOT_HOST otherwise).
+ *
+ * ⚠ THE TEAM GOES ENTIRELY: its roster entry, token, recovery code, PIN, viewers,
+ * hand-off links, draft, its year-1 lock and its opening (year 0) post. Its pool
+ * name is freed, so a team may join under it again. The year-0 market shares
+ * are recomputed without it. The room keeps only its tokens' hashes, so a call
+ * with one is answered TEAM_REMOVED (not BAD_TOKEN), and the change history
+ * records it: kind 'team-removed'.
+ *
+ * ⚠ teamNumber AS WELL AS teamName, because numbers are never given twice and
+ * names are. A retry of a removal whose response was lost, sent after another
+ * team joined under the freed name, must not remove that new team: its number
+ * differs, and the retry is answered TEAM_NOT_FOUND — as a second removal is.
+ *
+ * ⚠ THE NUMBER IS NOT GIVEN BACK. The remaining teams keep theirs (a gap is left)
+ * and the next team to join takes a new one — see teamNumbers.
+ */
+export interface RemoveTeamRequest {
+  code: string;
+  /** Host token only. */
+  token: string;
+  /** The team's join name (TeamView.name). */
+  teamName: string;
+  teamNumber: number;
+}
+
+export interface RemoveTeamResponse {
+  room: RoomView;
+  /** What the history recorded. */
+  edit: GameEdit;
 }
 
 export interface EditGameRequest {
@@ -1811,6 +1853,8 @@ export interface SessionTransport {
   editGame(req: EditGameRequest): Promise<EditGameResponse>;
   // ⚠ HOST-ONLY, its own endpoint for the same reason. See RenameTeamRequest.
   renameTeam(req: RenameTeamRequest): Promise<RenameTeamResponse>;
+  // ⚠ HOST-ONLY, its own endpoint for the same reason. See RemoveTeamRequest.
+  removeTeam(req: RemoveTeamRequest): Promise<RemoveTeamResponse>;
 }
 
 // ---------------------------------------------------------------- faults

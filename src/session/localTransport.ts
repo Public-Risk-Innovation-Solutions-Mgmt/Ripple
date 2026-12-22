@@ -48,7 +48,7 @@ import type {
   ListEventsResponse, LobbyEvent,
   SetEventHiddenRequest, SetEventHiddenResponse,
   EditGameRequest, EditGameResponse, GameEdit,
-  RenameTeamRequest, RenameTeamResponse,
+  RenameTeamRequest, RenameTeamResponse, RemoveTeamRequest, RemoveTeamResponse,
   CreateRoomRequest, CreateRoomResponse,
   JoinRequest, JoinResponse,
   JsonValue,
@@ -408,6 +408,12 @@ interface RoomRecord {
   /** The number the room gives its next team. ⚠ Absent on a room written before numbers existed. */
   nextTeamNumber?: number;
   viewers: ViewerRecord[];
+  /**
+   * The player and viewer tokens of every team the host removed (removeTeam) —
+   * so a call with one is answered TEAM_REMOVED, not BAD_TOKEN. Plain, as every
+   * other token in this record is. ⚠ Absent on a room no team was removed from.
+   */
+  removedTokens?: string[];
   /** Every year's room market shares, as each year completed — see RoomMarketShares. */
   marketSharesByYear?: RoomSharesByYear;
   /** Market competition's level. ⚠ Absent on a room written before it existed: reads 'off'. */
@@ -665,6 +671,7 @@ function roomView(room: RoomRecord, role: CallerRole = 'anonymous', ownTeam?: st
 function callerOf(room: RoomRecord, token: string | undefined): { role: CallerRole; team: TeamRecord | null } {
   if (!token) return { role: 'anonymous', team: null };
   if (token === room.hostToken) return { role: 'host', team: null };
+  assertNotRemoved(room, token);
 
   const player = room.teams.find(t => t.token !== null && t.token === token);
   if (player) return { role: 'player', team: player };
@@ -676,6 +683,13 @@ function callerOf(room: RoomRecord, token: string | undefined): { role: CallerRo
   }
 
   throw new SessionError('BAD_TOKEN', 'That token does not belong to this room.');
+}
+
+/** A token of a team the host removed is answered TEAM_REMOVED — see the contract's RemoveTeamRequest. */
+function assertNotRemoved(room: RoomRecord, token: string | undefined): void {
+  if (token && room.removedTokens?.includes(token)) {
+    throw new SessionError('TEAM_REMOVED', 'This team was removed by the host.');
+  }
 }
 
 function callerView(role: CallerRole, team: TeamRecord | null, room?: RoomRecord): CallerView {
@@ -770,6 +784,17 @@ function storeSharesIfComplete(room: RoomRecord, year: number): void {
   })), room.lines ?? LINE_ORDER);
   if (!set || !mayStoreShares(room.marketSharesByYear, year, Object.keys(set.byTeam).length)) return;
   room.marketSharesByYear = { ...(room.marketSharesByYear ?? {}), [String(year)]: set.byTeam };
+}
+
+/** Year 0's shares from the teams now in the room — removeTeam's rewrite. None left: none stored. */
+function recomputeOpeningShares(room: RoomRecord): void {
+  if (!room.marketSharesByYear?.['0']) return;
+  const set = roomSharesFor(0, room.teams.filter(t => t.joined).map(t => ({
+    name: t.name, lockedYear: false, results: t.resultsByYear,
+  })), room.lines ?? LINE_ORDER);
+  const next = { ...room.marketSharesByYear };
+  if (set) next['0'] = set.byTeam; else delete next['0'];
+  room.marketSharesByYear = next;
 }
 
 // ---------------------------------------------------------------- locking
@@ -994,6 +1019,8 @@ export class LocalSessionTransport implements SessionTransport {
       }
 
       const room = loadRoom(code);
+      // A retried or returning join with a removed team's token: removed, not a new team.
+      assertNotRemoved(room, req.token);
       const name = rawName.trim();
       if (name.length === 0) {
         throw new SessionError('INVALID_REQUEST', 'A team needs a name.');
@@ -1608,6 +1635,61 @@ export class LocalSessionTransport implements SessionTransport {
       if (newName === team.name) delete team.displayName; else team.displayName = newName;
       room.editHistory = [...(room.editHistory ?? []), edit];
       saveRoom(room);
+      return { room: roomView(room, 'host'), edit };
+    }, true);
+  }
+
+  removeTeam(req: RemoveTeamRequest): Promise<RemoveTeamResponse> {
+    return this.call(() => {
+      const room = loadRoom(req.code);
+      const { role } = callerOf(room, req.token);
+      if (role !== 'host') throw new SessionError('NOT_HOST', 'Only the host may remove a team.');
+      if (typeof req.teamName !== 'string' || !Number.isInteger(req.teamNumber)) {
+        throw new SessionError('INVALID_REQUEST', 'teamName must be a string and teamNumber a whole number.');
+      }
+      // ⚠ BEFORE THE FIRST ADVANCE ONLY — the same boundary as a new team's join
+      // (mayCreateTeam). This call is exclusive, so an advance cannot land between
+      // this check and the save below.
+      if (!mayCreateTeam(eventStatusOf(room.currentYear, room.yearCount))) {
+        throw new SessionError('EVENT_IN_PROGRESS', 'The game has started; teams can no longer be removed.');
+      }
+      const name = req.teamName.trim();
+      // ⚠ NAME AND NUMBER BOTH: a retry after the name was reused finds no team.
+      const team = room.teams.find(t => t.name === name && t.teamNumber === req.teamNumber);
+      if (!team) throw new SessionError('TEAM_NOT_FOUND', `${name} is not a team in this room.`);
+      const edit: GameEdit = {
+        at: Date.now(), by: 'Host', yearNumber: Math.min(room.currentYear, room.yearCount),
+        kind: 'team-removed', teamNumber: team.teamNumber ?? 0, fromName: teamDisplayName(team),
+      };
+      const viewers = room.viewers.filter(v => v.teamName === team.name);
+      room.removedTokens = [
+        ...(room.removedTokens ?? []),
+        ...(team.token !== null ? [team.token] : []),
+        ...viewers.map(v => v.token),
+      ];
+      room.teams = room.teams.filter(t => t !== team);
+      room.viewers = room.viewers.filter(v => v.teamName !== team.name);
+      // Its PIN, its reclaim attempt counter and its hand-off links — all keyed by
+      // the NAME here, so a team joining under the freed name must not inherit them.
+      const store = storage();
+      if (team.pin) store.removeItem(PIN_PREFIX + team.pin);
+      store.removeItem(attemptKeyFor(room.code, team.name));
+      const handoffs: string[] = [];
+      for (let i = 0; i < store.length; i++) {
+        const k = store.key(i);
+        if (k?.startsWith(`${HANDOFF_PREFIX}${room.code}.`)) {
+          try {
+            if ((JSON.parse(store.getItem(k) ?? '') as HandoffRecord).teamName === team.name) handoffs.push(k);
+          } catch { /* not a hand-off record */ }
+        }
+      }
+      for (const k of handoffs) store.removeItem(k);
+      // THE OPENING SHARES, without the team: year 0's set is never replaced by a
+      // smaller one when posts arrive, so the removal rewrites it itself.
+      recomputeOpeningShares(room);
+      room.editHistory = [...(room.editHistory ?? []), edit];
+      saveRoom(room);
+      updateLobbyEntry(store, room.code, () => lobbyEntryFor(room));
       return { room: roomView(room, 'host'), edit };
     }, true);
   }

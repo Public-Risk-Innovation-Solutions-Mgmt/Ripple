@@ -130,9 +130,13 @@ export function useSessionGame(
   const myTeam = room?.teams.find(t => t.name === you?.teamName);
   const ownPoolName = room?.teamPoolNames && you?.teamName
     ? teamDisplayName(myTeam ?? { name: you.teamName }) : undefined;
+  // ⚠ AND THE TEAM'S NUMBER (pr/remove-team): a team removed by the host and
+  // joined again from the same tab, under the same name, is a NEW team with a
+  // new number. Without it in the key the tab kept the removed team's game and
+  // never posted the new team's opening position, so the room's shares left it out.
   const buildKey = room && myLines && myLines.length > 0
     ? `${room.seed}|${room.yearCount}|${room.startingYear}|${myLines.join(',')}|${room.eventName}|${room.poolName}|${ownPoolName ?? ''}|${JSON.stringify(room.shocks)}`
-      + `|${JSON.stringify(room.developmentLevelsByYear ?? null)}|${room.shocksOn ?? ''}`
+      + `|${JSON.stringify(room.developmentLevelsByYear ?? null)}|${room.shocksOn ?? ''}|${myTeam?.teamNumber ?? ''}`
     : null;
   const builtKey = useRef<string | null>(null);
 

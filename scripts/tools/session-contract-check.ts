@@ -250,6 +250,14 @@ interface StoreHooks {
    * name as an older room may hold it (shorter than the rules allow today).
    */
   legacyRoom(code: string, from?: string, to?: string): Promise<void>;
+  /**
+   * REMOVE A TEAM (pr/remove-team): the stored identity of a team — its id
+   * (the local record's is its name) — read BEFORE a removal, and afterwards
+   * everything still stored that names that id or its PIN, by key. Empty when
+   * the removal left nothing behind.
+   */
+  teamId(code: string, name: string): Promise<string>;
+  leftovers(code: string, id: string, pin?: string): Promise<string[]>;
 }
 let store: StoreHooks;
 
@@ -272,6 +280,24 @@ const localStore: StoreHooks = (() => {
       const r = get(code); delete r.teamPoolNames;
       if (from && to) for (const x of r.teams) if (x.name === from) x.name = to;
       put(code, r);
+    },
+    async teamId(_code, name) { return name; },
+    async leftovers(code, id, pin) {
+      // The local record keys a team's PIN, reclaim counter and hand-off links by
+      // its NAME; a team that joined under the freed name may hold them anew, so
+      // this is read before any such join.
+      const ls = globalThis.localStorage;
+      const out: string[] = [];
+      if (pin && ls.getItem(`ripple.session.v1.pin.${pin}`) !== null) out.push(`pin.${pin}`);
+      if (ls.getItem(`ripple.session.v1.attempt.${code}.${id}`) !== null) out.push('attempt');
+      for (let i = 0; i < ls.length; i++) {
+        const k = ls.key(i)!;
+        if (k.startsWith(`ripple.session.v1.handoff.${code}.`) && (JSON.parse(ls.getItem(k)!) as { teamName: string }).teamName === id) out.push(k);
+      }
+      const r = JSON.parse(ls.getItem(ROOM_KEY_PREFIX + code)!) as { teams: Array<{ name: string }>; viewers: Array<{ teamName: string }> };
+      if (r.teams.some(x => x.name === id)) out.push('team record');
+      if (r.viewers.some(v => v.teamName === id)) out.push('viewer record');
+      return out;
     },
   };
 })();
@@ -2640,6 +2666,123 @@ async function main(): Promise<void> {
       "and an older room's games keep its host-set pool name for every team");
   }
 
+
+  // ---- REMOVE A TEAM (pr/remove-team) -------------------------------------
+  //
+  // The host removes a team before the first advance: the team goes entirely
+  // (roster entry, token, recovery code, PIN, viewers, hand-off links, draft,
+  // its year-1 lock and its opening post), its name is freed, its number is not
+  // given back, the year-0 shares are recomputed without it, and its tokens are
+  // answered TEAM_REMOVED. After the first advance the removal is refused.
+  {
+    const t = transport();
+    const { code, hostToken } = await freshRoom(t);
+    const a = await t.join({ code, teamName: 'Harbour Mutual', role: 'player', token: newSessionToken() });
+    const b = await t.join({ code, teamName: 'Cedar Valley', role: 'player', token: newSessionToken() });
+    const c = await t.join({ code, teamName: 'Bayside Pool', role: 'player', token: newSessionToken() });
+    for (const p of [a, b, c]) await t.submit({ code, token: p.teamToken, yearNumber: 0, result: summaryFor(0, 500) });
+    const viewer = await t.join({ code, teamName: 'Cedar Valley', role: 'viewer', token: newSessionToken() });
+    await t.submit({ code, token: b.teamToken, yearNumber: 1, decisions: decisionsFor(1, 'cedar-lock') });
+    await t.saveDraft({ code, token: a.teamToken, yearNumber: 1, decisions: decisionsFor(1, 'harbour-draft') });
+    const handoff = await t.createHandoff({ code, token: hostToken, teamName: 'Cedar Valley' });
+    if (b.recoveryCode) {
+      await rejects(t.reclaimTeam({ code, teamName: 'Cedar Valley', recoveryCode: '0000' === b.recoveryCode ? '1111' : '0000', token: newSessionToken() }),
+        'BAD_RECOVERY_CODE', 'a wrong recovery code (so the team has a reclaim counter to delete)');
+    }
+    const before = (await t.read({ code, token: hostToken })).room;
+    const cedar = before.teams.find(x => x.name === 'Cedar Valley')!;
+    ok(cedar.locked && Object.keys(before.marketSharesByYear?.['0']?.byTeam ?? {}).length === 3,
+      'before: Cedar Valley has locked year 1, and the opening shares count three teams');
+    const id = await store.teamId(code, 'Cedar Valley');
+    const lobbyBefore = (await t.listEvents({})).events.find(e => e.code === code)?.teams;
+
+    // ---- refusals before anything is removed ----
+    await rejects(t.removeTeam({ code, token: a.teamToken, teamName: 'Cedar Valley', teamNumber: cedar.teamNumber }), 'NOT_HOST',
+      'a team cannot remove a team');
+    await rejects(t.removeTeam({ code, token: viewer.teamToken, teamName: 'Cedar Valley', teamNumber: cedar.teamNumber }), 'NOT_HOST',
+      'nor can a viewer');
+    await rejects(t.removeTeam({ code, token: hostToken, teamName: 'No Such Team', teamNumber: 9 }), 'TEAM_NOT_FOUND',
+      'removing a team not in the room is refused');
+    await rejects(t.removeTeam({ code, token: hostToken, teamName: 'Cedar Valley', teamNumber: cedar.teamNumber + 1 }), 'TEAM_NOT_FOUND',
+      'the name with another number is not the team');
+
+    // ---- the removal ----
+    const r = await t.removeTeam({ code, token: hostToken, teamName: 'Cedar Valley', teamNumber: cedar.teamNumber });
+    ok(r.edit.kind === 'team-removed' && r.edit.teamNumber === 2 && r.edit.fromName === 'Cedar Valley',
+      'the removal returns its history entry: Team 2, Cedar Valley');
+    const host = (await t.read({ code, token: hostToken })).room;
+    eq(host.teams.map(x => x.name).join(','), 'Harbour Mutual,Bayside Pool', 'the room holds the other two teams, in join order');
+    eq(host.teams.map(x => x.teamNumber).join(','), '1,3', 'which keep their numbers');
+    eq(host.editHistory?.at(-1)?.kind, 'team-removed', 'the change history records it');
+    const shares0 = host.marketSharesByYear?.['0']?.byTeam ?? {};
+    eq(Object.keys(shares0).sort().join(','), 'Bayside Pool,Harbour Mutual', 'the opening shares are recomputed without it');
+    ok(Math.abs(Object.values(shares0).reduce((x, v) => x + v.pool, 0) - 1) < 1e-9, `and sum to 1 (${JSON.stringify(shares0)})`);
+    eq((await t.listEvents({})).events.find(e => e.code === code)?.teams, (lobbyBefore ?? 0) - 1, "the lobby's team count drops by one");
+    eq((await store.leftovers(code, id, b.pin)).join(', '), '',
+      'nothing of the team is left stored: token, name, PIN, viewers, hand-off, reclaim counter, lock, opening post');
+    const harbour = await t.read({ code, token: a.teamToken });
+    eq(JSON.stringify(harbour.you.draft?.decisions), JSON.stringify(decisionsFor(1, 'harbour-draft')), "another team's draft is untouched");
+
+    // ---- its tokens: TEAM_REMOVED ----
+    await rejects(t.read({ code, token: b.teamToken }), 'TEAM_REMOVED', "the removed player's read: TEAM_REMOVED");
+    await rejects(t.read({ code, token: viewer.teamToken }), 'TEAM_REMOVED', "its viewer's read: TEAM_REMOVED");
+    await rejects(t.submit({ code, token: b.teamToken, yearNumber: 1, decisions: decisionsFor(1, 'after') }), 'TEAM_REMOVED',
+      'its submit: TEAM_REMOVED');
+    await rejects(t.saveDraft({ code, token: b.teamToken, yearNumber: 1, decisions: decisionsFor(1, 'after') }), 'TEAM_REMOVED',
+      'its saveDraft: TEAM_REMOVED');
+    await rejects(t.join({ code, teamName: 'Cedar Valley', role: 'player', token: b.teamToken }), 'TEAM_REMOVED',
+      'a join retried with its token: TEAM_REMOVED, not a new team');
+    await rejects(t.reclaimTeam({ code, handoffToken: handoff.handoffToken, token: newSessionToken() }), 'BAD_RECOVERY_CODE',
+      'its hand-off link no longer works');
+    if (b.recoveryCode) {
+      await rejects(t.reclaimTeam({ code, teamName: 'Cedar Valley', recoveryCode: b.recoveryCode, token: newSessionToken() }), 'TEAM_NOT_FOUND',
+        'its recovery code: the team is not in the room');
+    }
+    if (b.pin) await rejects(t.join({ pin: b.pin, role: 'viewer' } as never), 'TEAM_NOT_FOUND', 'its viewer PIN finds nothing');
+
+    // ---- twice, and the freed name ----
+    await rejects(t.removeTeam({ code, token: hostToken, teamName: 'Cedar Valley', teamNumber: cedar.teamNumber }), 'TEAM_NOT_FOUND',
+      'removing it twice: TEAM_NOT_FOUND');
+    const again = await t.join({ code, teamName: 'cedar valley', role: 'player', token: newSessionToken() });
+    ok(!again.rejoined && again.teamName === 'cedar valley', 'its name is free: a new team joins under it');
+    const fresh = (await t.read({ code, token: hostToken })).room.teams.find(x => x.name === 'cedar valley');
+    eq(fresh?.teamNumber, 4, 'as Team 4: a number is never given twice');
+    eq(fresh?.locked, false, 'unlocked: the removed team\'s lock went with it');
+    await rejects(t.removeTeam({ code, token: hostToken, teamName: 'Cedar Valley', teamNumber: cedar.teamNumber }), 'TEAM_NOT_FOUND',
+      'a retry of the removal does not remove the new team');
+    eq((await t.read({ code, token: hostToken })).room.teams.length, 3, 'which is still in the room');
+    await t.submit({ code, token: again.teamToken, yearNumber: 0, result: summaryFor(0, 500) });
+
+    // ---- the first advance: the step counts only the teams in the room ----
+    await step(t, code, hostToken);
+    const after = (await t.read({ code, token: hostToken })).room;
+    eq(after.currentYear, 2, 'the room advances');
+    await rejects(t.removeTeam({ code, token: hostToken, teamName: 'Harbour Mutual', teamNumber: 1 }), 'EVENT_IN_PROGRESS',
+      'after the first advance a removal is refused: EVENT_IN_PROGRESS');
+    eq(after.teams.length, 3, 'and removes nothing');
+    eq((await store.leftovers(code, id, b.pin)).join(', '), '', 'the advance wrote nothing for the removed team');
+
+    // A room with the market on: its year-1 step has no removed team in it.
+    const m = await t.createRoom({
+      hostToken: newSessionToken(), seed: '7', yearCount: 3, startingYear: 2026, eventName: 'Remove market',
+      expectedTeams: 3, lines: WC, shocks: [], market: 'high',
+    });
+    const ms = await Promise.all(['Alpha Pool', 'Bravo Pool', 'Charlie Pool'].map(n =>
+      t.join({ code: m.code, teamName: n, role: 'player', token: newSessionToken() })));
+    for (const p of ms) await t.submit({ code: m.code, token: p.teamToken, yearNumber: 0, result: summaryFor(0, 500) });
+    const bravo = (await t.read({ code: m.code, token: m.hostToken })).room.teams.find(x => x.name === 'Bravo Pool')!;
+    const bravoId = await store.teamId(m.code, 'Bravo Pool');
+    // Bravo has a draft and no lock: the draft goes with it.
+    await t.saveDraft({ code: m.code, token: ms[1].teamToken, yearNumber: 1, decisions: decisionsFor(1, 'bravo-draft') });
+    await t.removeTeam({ code: m.code, token: m.hostToken, teamName: 'Bravo Pool', teamNumber: bravo.teamNumber });
+    await step(t, m.code, m.hostToken);
+    const mHost = (await t.read({ code: m.code, token: m.hostToken })).room;
+    const step1 = mHost.marketByYear?.['1'];
+    ok(step1 !== undefined && JSON.stringify(step1).includes('Alpha Pool') && !JSON.stringify(step1).includes('Bravo Pool'),
+      'the market step after a removal counts the teams in the room and not the removed one');
+    eq((await store.leftovers(m.code, bravoId, ms[1].pin)).join(', '), '', 'and nothing of it is left stored, its draft included');
+  }
+
 }
 
 // ---------------------------------------------------------------- the passes
@@ -2804,7 +2947,31 @@ async function dynamoPasses(): Promise<number> {
     const headerKey = (code: string) => ({ pk: roomPk(code), sk: ROOM_HEADER_SK });
     const header = async (code: string) =>
       (await dynamo.doc.send(new GetCommand({ TableName: table, Key: headerKey(code), ConsistentRead: true }))).Item as Header;
+    const { QueryCommand } = await import('@aws-sdk/lib-dynamodb');
+    const { pinPk, PIN_SK } = await import('../../src/session/server/keys');
     const dynamoStore: StoreHooks = {
+      async teamId(code, name) {
+        return Object.entries((await header(code)).roster).find(([, e]) => e.name === name)![0];
+      },
+      async leftovers(code, id, pin) {
+        const out: string[] = [];
+        let start: Record<string, unknown> | undefined;
+        do {
+          const res = await dynamo.doc.send(new QueryCommand({
+            TableName: table, KeyConditionExpression: 'pk = :pk', ExpressionAttributeValues: { ':pk': roomPk(code) },
+            ConsistentRead: true, ExclusiveStartKey: start,
+          }));
+          for (const item of res.Items ?? []) {
+            if (item.teamId === id || String(item.sk).includes(id)) out.push(String(item.sk));
+            if (item.sk === ROOM_HEADER_SK && (item as unknown as Header).roster[id]) out.push('roster entry');
+          }
+          start = res.LastEvaluatedKey;
+        } while (start);
+        if (pin && (await dynamo.doc.send(new GetCommand({ TableName: table, Key: { pk: pinPk(pin), sk: PIN_SK }, ConsistentRead: true }))).Item) {
+          out.push(`PIN#${pin}`);
+        }
+        return out;
+      },
       async unnumber(code) {
         const ids = Object.keys((await header(code)).roster);
         await dynamo.doc.send(new UpdateCommand({
